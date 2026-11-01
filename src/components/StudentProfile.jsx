@@ -5,14 +5,15 @@ import React, { useState } from 'react';
 import {
   ChevronLeft, ChevronRight, UserCheck, TrendingUp,
   History, BarChart2,
-  User, Calendar, ChevronDown, ChevronUp, Download, Printer, BookOpen, Maximize2, Minimize2, X
+  User, Calendar, ChevronDown, ChevronUp, Download, Printer, BookOpen, Maximize2, Minimize2, X,
+  Compass
 } from 'lucide-react';
 import {
   Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis,
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis,
   CartesianGrid, Tooltip as RechartsTooltip, Legend, LabelList
 } from 'recharts';
-import { formatDisciplina, parseGrade, toScale10, isStudentActive } from '../utils/helpers';
+import { formatDisciplina, formatTurma, parseGrade, toScale10, isStudentActive } from '../utils/helpers';
 import { buildChartDataMapao, buildChartDataProva } from '../utils/buildChartData';
 import PrintSelectionModal from './PrintSelectionModal';
 
@@ -219,29 +220,87 @@ const GuidedAnalysisPanel = ({ title, accent, options, selectedValue, onChange, 
       )}
 
       {analysis.data.length > 0 ? (
-        <div className="mt-3 h-[330px] w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={analysis.data} margin={{ top: 12, right: 12, left: -15, bottom: 8 }} barCategoryGap="18%">
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-              <XAxis dataKey="bimestre" tick={{ fill: '#64748b', fontSize: 11, fontWeight: 700 }} axisLine={false} tickLine={false} />
-              <YAxis domain={[0, 10]} tick={{ fill: '#94a3b8', fontSize: 10 }} axisLine={false} tickLine={false} />
-              <RechartsTooltip content={<CustomTooltip />} />
-              <Legend wrapperStyle={{ fontSize: '10px', fontWeight: 700 }} />
-              <Bar dataKey="aluno" name="Aluno" fill="#2563eb" radius={[4, 4, 0, 0]} maxBarSize={28}>
-                <LabelList dataKey="aluno" position="top" formatter={(value) => typeof value === 'number' ? value.toFixed(decimals) : ''} style={{ fill: '#1d4ed8', fontSize: 10, fontWeight: 800 }} />
-              </Bar>
-              <Bar dataKey="turma" name="Média da Turma" fill="#64748b" radius={[4, 4, 0, 0]} maxBarSize={28}>
-                <LabelList dataKey="turma" position="top" formatter={(value) => typeof value === 'number' ? value.toFixed(decimals) : ''} style={{ fill: '#475569', fontSize: 10, fontWeight: 800 }} />
-              </Bar>
-              <Bar dataKey="nivel" name="Média do Nível" fill="#0284c7" radius={[4, 4, 0, 0]} maxBarSize={28}>
-                <LabelList dataKey="nivel" position="top" formatter={(value) => typeof value === 'number' ? value.toFixed(decimals) : ''} style={{ fill: '#0369a1', fontSize: 10, fontWeight: 800 }} />
-              </Bar>
-              <Bar dataKey="escola" name="Média da Escola" fill="#d97706" radius={[4, 4, 0, 0]} maxBarSize={28}>
-                <LabelList dataKey="escola" position="top" formatter={(value) => typeof value === 'number' ? value.toFixed(decimals) : ''} style={{ fill: '#b45309', fontSize: 10, fontWeight: 800 }} />
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+        <>
+          <div className="mt-3 h-[330px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={analysis.data} margin={{ top: 12, right: 12, left: -15, bottom: 8 }} barCategoryGap="18%">
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                <XAxis dataKey="bimestre" tick={{ fill: '#64748b', fontSize: 11, fontWeight: 700 }} axisLine={false} tickLine={false} />
+                <YAxis domain={[0, 10]} tick={{ fill: '#94a3b8', fontSize: 10 }} axisLine={false} tickLine={false} />
+                <RechartsTooltip content={<CustomTooltip />} />
+                <Legend wrapperStyle={{ fontSize: '10px', fontWeight: 700 }} />
+                <Bar dataKey="aluno" name="Aluno" fill="#2563eb" radius={[4, 4, 0, 0]} maxBarSize={28}>
+                  <LabelList dataKey="aluno" position="top" formatter={(value) => typeof value === 'number' ? value.toFixed(decimals) : ''} style={{ fill: '#1d4ed8', fontSize: 10, fontWeight: 800 }} />
+                </Bar>
+                <Bar dataKey="turma" name="Média da Turma" fill="#64748b" radius={[4, 4, 0, 0]} maxBarSize={28}>
+                  <LabelList dataKey="turma" position="top" formatter={(value) => typeof value === 'number' ? value.toFixed(decimals) : ''} style={{ fill: '#475569', fontSize: 10, fontWeight: 800 }} />
+                </Bar>
+                <Bar dataKey="nivel" name="Média do Nível" fill="#0284c7" radius={[4, 4, 0, 0]} maxBarSize={28}>
+                  <LabelList dataKey="nivel" position="top" formatter={(value) => typeof value === 'number' ? value.toFixed(decimals) : ''} style={{ fill: '#0369a1', fontSize: 10, fontWeight: 800 }} />
+                </Bar>
+                <Bar dataKey="escola" name="Média da Escola" fill="#d97706" radius={[4, 4, 0, 0]} maxBarSize={28}>
+                  <LabelList dataKey="escola" position="top" formatter={(value) => typeof value === 'number' ? value.toFixed(decimals) : ''} style={{ fill: '#b45309', fontSize: 10, fontWeight: 800 }} />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+
+          {/* Tabela de valores comparativos das barras */}
+          <div className="mt-4 overflow-x-auto rounded-2xl border border-slate-200 bg-slate-50/70 p-1">
+            <table className="w-full text-center text-xs">
+              <thead>
+                <tr className="border-b border-slate-200/80 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                  <th className="px-3 py-2 text-left">Comparativo</th>
+                  {analysis.data.map((d) => (
+                    <th key={d.bimestre} className="px-3 py-2 text-center">{d.bimestre}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white font-bold text-slate-700">
+                <tr>
+                  <td className="px-3 py-2 text-left font-black text-blue-700 flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-blue-600 inline-block shrink-0" /> Aluno
+                  </td>
+                  {analysis.data.map((d) => (
+                    <td key={d.bimestre} className="px-3 py-2 font-black text-blue-700">
+                      {formatValue(d.aluno)}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="px-3 py-2 text-left text-slate-600 flex items-center gap-1.5 font-bold">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-slate-500 inline-block shrink-0" /> Média Turma
+                  </td>
+                  {analysis.data.map((d) => (
+                    <td key={d.bimestre} className="px-3 py-2 text-slate-600">
+                      {formatValue(d.turma)}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="px-3 py-2 text-left text-sky-700 flex items-center gap-1.5 font-bold">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-sky-600 inline-block shrink-0" /> Média Nível
+                  </td>
+                  {analysis.data.map((d) => (
+                    <td key={d.bimestre} className="px-3 py-2 text-sky-700">
+                      {formatValue(d.nivel)}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="px-3 py-2 text-left text-amber-700 flex items-center gap-1.5 font-bold">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-amber-600 inline-block shrink-0" /> Média Escola
+                  </td>
+                  {analysis.data.map((d) => (
+                    <td key={d.bimestre} className="px-3 py-2 text-amber-700">
+                      {formatValue(d.escola)}
+                    </td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </>
       ) : <p className="py-20 text-center text-xs font-bold text-slate-400">Sem notas para comparar nesta disciplina.</p>}
     </div>
   );
@@ -718,7 +777,7 @@ const StudentProfile = ({
   selectedSessionFilters, setSelectedSessionFilters,
   prevStudent, nextStudent, setSelectedStudent,
   chartDataMapao: _propMapao, chartDataProva: _propProva,
-  filteredStudents = [], conceitoData = [], provaData = [], allStudents = [],
+  filteredStudents = [], conceitoData = [], provaData = [], itinerarioData = [], hasItinerarioUrl = false, allStudents = [],
   defaultOpenNotes = false
 }) => {
   const [isNotesOpen, setIsNotesOpen] = useState(defaultOpenNotes);
@@ -739,6 +798,8 @@ const StudentProfile = ({
   const [sortOrderCC, setSortOrderCC] = useState('asc');
   const [sortFieldPP, setSortFieldPP] = useState('disciplina');
   const [sortOrderPP, setSortOrderPP] = useState('asc');
+  const [sortFieldIT, setSortFieldIT] = useState('disciplina');
+  const [sortOrderIT, setSortOrderIT] = useState('asc');
   const [selectedAnalysisCC, setSelectedAnalysisCC] = useState('');
   const [selectedAnalysisPP, setSelectedAnalysisPP] = useState('');
 
@@ -759,6 +820,25 @@ const StudentProfile = ({
       setSortOrderPP(field === 'disciplina' ? 'asc' : 'desc');
     }
   };
+
+  const handleSortIT = (field) => {
+    if (sortFieldIT === field) {
+      setSortOrderIT(sortOrderIT === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortFieldIT(field);
+      setSortOrderIT(field === 'disciplina' ? 'asc' : 'desc');
+    }
+  };
+
+  const hasTurmaItinerario = React.useMemo(() => {
+    if (!hasItinerarioUrl && !studentProfile?.historicoItinerario?.length && (!itinerarioData || itinerarioData.length === 0)) {
+      return false;
+    }
+    const studentTurma = formatTurma(studentProfile?.turma || '');
+    const hasInPlanilha = (itinerarioData || []).some(d => formatTurma(d.turmaPlanilha || d.turma || '') === studentTurma);
+    const hasInStudent = (studentProfile?.historicoItinerario || []).length > 0 || (studentProfile?.itinerarioMedia && studentProfile?.itinerarioMedia !== '-');
+    return hasInPlanilha || hasInStudent;
+  }, [hasItinerarioUrl, itinerarioData, studentProfile]);
 
   const occurrenceDateRangeInvalid = Boolean(
     occurrenceStartDate && occurrenceEndDate && occurrenceStartDate > occurrenceEndDate
@@ -912,6 +992,47 @@ const StudentProfile = ({
       return sortOrderPP === 'asc' ? valA - valB : valB - valA;
     });
   }, [studentProfile, sortFieldPP, sortOrderPP]);
+
+  const disciplinasEvolucaoIT = React.useMemo(() => {
+    const historico = studentProfile?.historicoItinerario || [];
+    const discSet = new Set();
+    historico.forEach(p => {
+      Object.keys(p.notas || {}).forEach(d => {
+        if (toScale10(p.notas[d]) !== null || (p.notas[d] && p.notas[d] !== '-')) discSet.add(d);
+      });
+    });
+    const disciplinas = Array.from(discSet);
+
+    const list = disciplinas.map(d => {
+      const notasPorBim = {};
+      let soma = 0, count = 0;
+      historico.forEach(p => {
+        const raw = p.notas?.[d];
+        const nVal = toScale10(raw);
+        notasPorBim[p.bimestre] = nVal !== null ? nVal.toFixed(2) : (raw || '-');
+        if (nVal !== null && nVal >= 0) { soma += nVal; count++; }
+      });
+      const media = count > 0 ? Number((soma / count).toFixed(2)) : null;
+      const cleanLabel = d.replace(/\s*-\s*\d+$/, '').trim();
+      return { disciplina: formatDisciplina(cleanLabel) || cleanLabel, rawName: d, notasPorBim, media };
+    }).filter(item => item.media !== null && item.media >= 0);
+
+    return list.sort((a, b) => {
+      let valA, valB;
+      if (sortFieldIT === 'disciplina') {
+        return sortOrderIT === 'asc'
+          ? a.disciplina.localeCompare(b.disciplina)
+          : b.disciplina.localeCompare(a.disciplina);
+      } else if (sortFieldIT === 'media') {
+        valA = a.media !== null ? a.media : -1;
+        valB = b.media !== null ? b.media : -1;
+      } else {
+        valA = toScale10(a.notasPorBim[sortFieldIT]) ?? -1;
+        valB = toScale10(b.notasPorBim[sortFieldIT]) ?? -1;
+      }
+      return sortOrderIT === 'asc' ? valA - valB : valB - valA;
+    });
+  }, [studentProfile, sortFieldIT, sortOrderIT]);
 
   const tabelasBimestraisCC = React.useMemo(() => {
     return (studentProfile?.historicoConceitos || []).map((bimestre) => {
@@ -2817,6 +2938,53 @@ const StudentProfile = ({
               </div>
 
             </div>
+
+            {/* Tabela única de Itinerário Digital por disciplina e bimestre */}
+            {hasTurmaItinerario && (
+              <div className="bg-white p-8 rounded-3xl border border-slate-300 shadow-md">
+                <h4 className="text-xs font-black text-blue-600 uppercase mb-5 tracking-widest flex items-center gap-2">
+                  <Compass className="w-4 h-4 text-blue-600" /> Itinerário Digital — Evolução por Disciplina e Média Geral
+                </h4>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-black text-left select-none">
+                        <th className="p-4 cursor-pointer hover:bg-slate-100 transition-colors" onClick={() => handleSortIT('disciplina')}>
+                          Disciplina {sortFieldIT === 'disciplina' && (sortOrderIT === 'asc' ? '↑' : '↓')}
+                        </th>
+                        {bimestresDisponiveis.map(b => (
+                          <th key={b} className="p-4 text-center cursor-pointer hover:bg-slate-100 transition-colors" onClick={() => handleSortIT(b)}>
+                            {b.replace('º Bimestre', 'º Bi')} {sortFieldIT === b && (sortOrderIT === 'asc' ? '↑' : '↓')}
+                          </th>
+                        ))}
+                        <th className="p-4 text-center bg-blue-50 text-blue-700 cursor-pointer hover:bg-blue-100 transition-colors" onClick={() => handleSortIT('media')}>
+                          Média Geral {sortFieldIT === 'media' && (sortOrderIT === 'asc' ? '↑' : '↓')}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {disciplinasEvolucaoIT.length > 0 ? (
+                        disciplinasEvolucaoIT.map((row, i) => (
+                          <tr key={row.rawName} className={`border-b border-slate-100 transition-colors hover:bg-slate-50 ${i % 2 === 0 ? 'bg-white' : 'bg-slate-50/40'}`}>
+                            <td className="p-4 font-bold text-slate-700">{row.disciplina}</td>
+                            {bimestresDisponiveis.map(b => (
+                              <td key={b} className="p-4 text-center font-semibold text-slate-600">
+                                {row.notasPorBim[b] || '-'}
+                              </td>
+                            ))}
+                            <td className="p-4 text-center font-black bg-blue-50/50 text-blue-700 text-sm">
+                              {row.media !== null ? row.media.toFixed(2) : '-'}
+                            </td>
+                          </tr>
+                        ))
+                      ) : (
+                        <tr><td colSpan={bimestresDisponiveis.length + 2} className="p-8 text-center text-slate-400 font-bold">Sem disciplinas detalhadas no Itinerário Digital</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
               <GuidedAnalysisPanel

@@ -1,4 +1,4 @@
-import { normalizeName, formatBimestre, formatTurma, formatDisciplina, expandSiglaDisciplina } from '../utils/helpers';
+import { normalizeName, formatBimestre, formatTurma, formatDisciplina, expandSiglaDisciplina, toScale10 } from '../utils/helpers';
 
 
 let xlsxModulePromise = null;
@@ -1004,5 +1004,136 @@ export const fetchDisciplinaSheet = async (url) => {
       'Não foi possível carregar a planilha de disciplinas. Verifique se o link está correto e se o arquivo está público.'
     );
   }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────────────
+// Lê e estrutura a planilha de Itinerário Formativo (multi-abas no formato <Turma>-<Bimestre>)
+// Cada linha da planilha representa a avaliação de um aluno em um componente específico.
+// ─────────────────────────────────────────────────────────────────────────────────────
+export const fetchItinerario = async (url) => {
+  if (!url) return [];
+
+  const cleanUrl = url.trim();
+  const idMatch = cleanUrl.match(/\/d\/([^/\s]+)/);
+  let fetchUrl;
+  if (idMatch) {
+    const cleanId = idMatch[1].replace(/\s+/g, '');
+    fetchUrl = `https://docs.google.com/spreadsheets/d/${cleanId}/export?format=xlsx`;
+  } else {
+    fetchUrl = cleanUrl;
+  }
+
+  const proxyUrl = '/api/proxy?url=' + encodeURIComponent(fetchUrl);
+  const res = await fetch(proxyUrl);
+  if (!res.ok) throw new Error(`Proxy respondeu ${res.status} ao carregar itinerário formativo.`);
+  const arrayBuffer = await res.arrayBuffer();
+  const XLSX = await getXLSX();
+  const wb = XLSX.read(arrayBuffer, { type: 'array' });
+
+  const allParsed = [];
+
+  wb.SheetNames.forEach(sheetName => {
+    const sn = sheetName.trim().toLowerCase();
+    if (sn === 'tutoria' || sn === 'tutores' || sn === 'base') return;
+
+    const parts = sheetName.split('-');
+    const turmaDaAba = formatTurma(parts[0].trim());
+    const bimRaw = parts[1] ? parts[1].trim() : sheetName;
+    const bimestre = formatBimestre(bimRaw);
+
+    const ws = wb.Sheets[sheetName];
+    const jsonData = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null });
+    if (!jsonData || jsonData.length <= 1) return;
+
+    // Detecta os índices das colunas
+    let headerRowIdx = 0;
+    let studentIdx = -1;
+    let compIdx = -1;
+    let raIdx = -1;
+    let partIdx = -1;
+    let acertosIdx = -1;
+
+    for (let r = 0; r < Math.min(5, jsonData.length); r++) {
+      const row = (jsonData[r] || []).map(cell => String(cell || '').toLowerCase().trim());
+      const sIdx = row.findIndex(c => c.includes('aluno') || c.includes('nome') || c.includes('tutorado'));
+      let cIdx = row.findIndex(c => c.includes('componente') || c.includes('disciplina'));
+      if (cIdx === -1) {
+        cIdx = row.findIndex(c => c === 'itinerario' || c.includes('itinerario'));
+      }
+      if (sIdx !== -1) {
+        headerRowIdx = r;
+        studentIdx = sIdx;
+        compIdx = cIdx !== -1 ? cIdx : 2;
+        raIdx = row.findIndex(c => c.includes('ra'));
+        partIdx = row.findIndex(c => c.includes('participa'));
+        acertosIdx = row.findIndex(c => c.includes('acerto') || c.includes('nota') || c.includes('resultado'));
+        break;
+      }
+    }
+
+    if (studentIdx === -1) studentIdx = 4;
+    if (compIdx === -1) compIdx = 2;
+    if (raIdx === -1) raIdx = 3;
+    if (partIdx === -1) partIdx = 5;
+    if (acertosIdx === -1) acertosIdx = 6;
+
+    const studentsMap = new Map();
+    const dataRows = jsonData.slice(headerRowIdx + 1);
+
+    dataRows.forEach(row => {
+      if (!row || row.length === 0) return;
+      const alunoRaw = row[studentIdx];
+      if (!alunoRaw) return;
+      const nomeStr = String(alunoRaw).trim();
+      const lowerNome = nomeStr.toLowerCase();
+      if (!nomeStr || lowerNome.includes('total') || lowerNome.includes('escola') || lowerNome.startsWith('cd_escola')) {
+        return;
+      }
+
+      const normName = normalizeName(nomeStr);
+      if (!studentsMap.has(normName)) {
+        studentsMap.set(normName, {
+          nomeOriginal: nomeStr,
+          normalizedName: normName,
+          ra: row[raIdx] != null ? String(row[raIdx]).trim() : '',
+          turmaPlanilha: turmaDaAba,
+          bimestre,
+          notas: {},
+          notasNumericas: {},
+          participacao: row[partIdx] != null ? row[partIdx] : null,
+        });
+      }
+
+      const studentRec = studentsMap.get(normName);
+      const compRaw = row[compIdx];
+      if (compRaw) {
+        const compStr = String(compRaw).trim();
+        const acertosRaw = row[acertosIdx];
+        const val10 = toScale10(acertosRaw);
+
+        if (val10 !== null) {
+          studentRec.notas[compStr] = val10.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+          studentRec.notasNumericas[compStr] = val10;
+        } else {
+          studentRec.notas[compStr] = '-';
+        }
+      }
+    });
+
+    studentsMap.forEach(studentRec => {
+      const nums = Object.values(studentRec.notasNumericas);
+      if (nums.length > 0) {
+        const avg = nums.reduce((sum, n) => sum + n, 0) / nums.length;
+        studentRec.media = avg.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        studentRec.mediaNum = avg;
+      } else {
+        studentRec.media = '-';
+        studentRec.mediaNum = null;
+      }
+      allParsed.push(studentRec);
+    });
+  });
+
+  return allParsed;
 };
 

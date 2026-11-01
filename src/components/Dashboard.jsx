@@ -10,7 +10,7 @@ import {
   TrendingUp, TrendingDown, Minus, Calendar, CheckCircle2,
   Clock, Compass, Info, ChevronDown, ClipboardList
 } from 'lucide-react';
-import { checkIsTutor, parseGrade, toScale10, formatDisciplina, isNonSubjectHeader, checkIsMissing, isStudentActive, validateMapaoCoverage, getMapaoCoverageDetails, formatTurmaDisplay } from '../utils/helpers';
+import { checkIsTutor, parseGrade, toScale10, formatTurma, formatDisciplina, isNonSubjectHeader, checkIsMissing, isStudentActive, validateMapaoCoverage, getMapaoCoverageDetails, formatTurmaDisplay } from '../utils/helpers';
 import { getXLSX } from '../services/api';
 import RankingPanel from './RankingPanel';
 import MapaoAuditModal from './MapaoAuditModal';
@@ -155,19 +155,21 @@ const Dashboard = ({
   selectedValue, setSelectedValue, optionsList = [], stats = {},
   searchTerm, setSearchTerm, setSelectedStudent, setSelectedTurma, sortConfig, handleSort,
   showOnlyActive, setShowOnlyActive, rankingStudents, filterLabel, onOpenLowGradesReport,
-  onOpenTraceability, conceitoData = []
+  onOpenTraceability, conceitoData = [], itinerarioData = [], hasItinerarioUrl = false
 }) => {
   const [selectedBimestre, setSelectedBimestre] = useState('3');
   const [showRanking, setShowRanking] = useState(false);
   const [showMapaoAuditModal, setShowMapaoAuditModal] = useState(false);
   
   // Modos de Visão das Notas:
-  // - isMediasOnly: Somente as médias gerais consolidadas (Conselho de Classe e Prova Paulista)
+  // - isMediasOnly: Somente as médias gerais consolidadas (Conselho de Classe, Prova Paulista e Itinerário)
   // - showProvaPaulista: Todas as disciplinas da Prova Paulista + Média da Prova Paulista
   // - showConselhoClasse: Todas as disciplinas do Conselho de Classe + Média do Conselho de Classe
+  // - showItinerario: Componentes do Itinerário Formativo + Média do Itinerário Formativo
   const [isMediasOnly, setIsMediasOnly] = useState(true);
   const [showProvaPaulista, setShowProvaPaulista] = useState(false);
   const [showConselhoClasse, setShowConselhoClasse] = useState(false);
+  const [showItinerario, setShowItinerario] = useState(false);
   const [discSort, setDiscSort] = useState({ key: null, direction: 'asc' });
 
   // ── Deduplicação Preventiva ────────────────────────────────────
@@ -208,11 +210,42 @@ const Dashboard = ({
     });
   }, [uniqueStudents]);
 
+  // ── Controle de Turmas e Presença do Itinerário Digital ─────────
+  const turmasComItinerario = useMemo(() => {
+    if (!itinerarioData || itinerarioData.length === 0) return new Set();
+    const set = new Set();
+    itinerarioData.forEach(d => {
+      const t = formatTurma(d.turmaPlanilha || d.turma || '');
+      if (t) set.add(t);
+    });
+    return set;
+  }, [itinerarioData]);
+
+  // O itinerário só deve aparecer se o link foi colocado E as classes existirem na planilha do itinerário
+  const hasItinerario = useMemo(() => {
+    if (!hasItinerarioUrl || turmasComItinerario.size === 0) return false;
+    if (filterMode === 'turma' && selectedValue && selectedValue !== 'Todos') {
+      return turmasComItinerario.has(formatTurma(selectedValue));
+    }
+    return enrichedStudents.some(s => turmasComItinerario.has(formatTurma(s.turma)));
+  }, [hasItinerarioUrl, turmasComItinerario, filterMode, selectedValue, enrichedStudents]);
+
+  // Se a turma selecionada não tiver itinerário digital, desativa a visualização detalhada
+  useEffect(() => {
+    if (!hasItinerario && showItinerario) {
+      setShowItinerario(false);
+      if (!showProvaPaulista && !showConselhoClasse) {
+        setIsMediasOnly(true);
+      }
+    }
+  }, [hasItinerario, showItinerario, showProvaPaulista, showConselhoClasse]);
+
   // ── Controles de Visão das Notas ──────────────────────────────
   const handleSelectMediasOnly = () => {
     setIsMediasOnly(true);
     setShowProvaPaulista(false);
     setShowConselhoClasse(false);
+    setShowItinerario(false);
   };
 
   const handleToggleProvaPaulista = () => {
@@ -220,7 +253,7 @@ const Dashboard = ({
       setIsMediasOnly(false);
       setShowProvaPaulista(true);
     } else if (showProvaPaulista) {
-      if (showConselhoClasse) {
+      if (showConselhoClasse || (showItinerario && hasItinerario)) {
         setShowProvaPaulista(false);
       } else {
         setIsMediasOnly(true);
@@ -236,7 +269,7 @@ const Dashboard = ({
       setIsMediasOnly(false);
       setShowConselhoClasse(true);
     } else if (showConselhoClasse) {
-      if (showProvaPaulista) {
+      if (showProvaPaulista || (showItinerario && hasItinerario)) {
         setShowConselhoClasse(false);
       } else {
         setIsMediasOnly(true);
@@ -244,6 +277,23 @@ const Dashboard = ({
       }
     } else {
       setShowConselhoClasse(true);
+    }
+  };
+
+  const handleToggleItinerario = () => {
+    if (!hasItinerario) return;
+    if (isMediasOnly) {
+      setIsMediasOnly(false);
+      setShowItinerario(true);
+    } else if (showItinerario) {
+      if (showProvaPaulista || showConselhoClasse) {
+        setShowItinerario(false);
+      } else {
+        setIsMediasOnly(true);
+        setShowItinerario(false);
+      }
+    } else {
+      setShowItinerario(true);
     }
   };
 
@@ -299,6 +349,30 @@ const Dashboard = ({
       .map(([key, label]) => ({ key, label }))
       .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
   }, [enrichedStudents, selectedBimestre]);
+
+  // Componentes/Disciplinas do Itinerário Digital para o bimestre selecionado
+  const itinerarioDisciplinasList = useMemo(() => {
+    if (!hasItinerario) return [];
+    const map = new Map();
+    enrichedStudents.forEach(s => {
+      const hist = s.historicoItinerario || [];
+      hist.forEach(it => {
+        if (matchesBimestre(it.bimestre, selectedBimestre)) {
+          Object.keys(it.notas || {}).forEach(k => {
+            const trimmed = String(k || '').trim();
+            if (trimmed && !isNonSubjectHeader(trimmed) && !map.has(trimmed)) {
+              const cleanLabel = trimmed.replace(/\s*-\s*\d+$/, '').trim();
+              map.set(trimmed, formatDisciplina(cleanLabel) || trimmed);
+            }
+          });
+        }
+      });
+    });
+
+    return Array.from(map.entries())
+      .map(([key, label]) => ({ key, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
+  }, [enrichedStudents, selectedBimestre, hasItinerario]);
 
   const getStudentCCSubject = useCallback((student, discKey) => {
     const hist = student.historicoConceitos || [];
@@ -358,6 +432,30 @@ const Dashboard = ({
     return '-';
   }, [selectedBimestre]);
 
+  const getStudentItinerarioSubject = useCallback((student, discKey) => {
+    const hist = student.historicoItinerario || [];
+    if (selectedBimestre === 'geral') {
+      const vals = [];
+      hist.forEach(it => {
+        if (it.notas && it.notas[discKey] !== undefined) {
+          const n = parseGrade(it.notas[discKey]);
+          if (n > 0) vals.push(n);
+        }
+      });
+      if (vals.length === 0) return '-';
+      const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+      return avg.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    }
+    const itObj = hist.find(it => matchesBimestre(it.bimestre, selectedBimestre));
+    if (!itObj || !itObj.notas || itObj.notas[discKey] === undefined) {
+      return '-';
+    }
+    const val = itObj.notas[discKey];
+    if (val === '' || val === null || val === undefined) return '-';
+    const n = parseGrade(val);
+    return n > 0 ? n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : String(val);
+  }, [selectedBimestre]);
+
   const getCCMedia = useCallback((student) => {
     if (selectedBimestre === '1') return student.b1Str;
     if (selectedBimestre === '2') return student.b2Str;
@@ -414,6 +512,18 @@ const Dashboard = ({
     return '-';
   }, [selectedBimestre]);
 
+  const getItinerarioMedia = useCallback((student) => {
+    if (selectedBimestre === 'geral') {
+      return student.itinerarioMedia || '-';
+    }
+    const hist = student.historicoItinerario || [];
+    const itObj = hist.find(it => matchesBimestre(it.bimestre, selectedBimestre));
+    if (itObj && itObj.media && itObj.media !== 'S/D' && itObj.media !== 'S/N' && itObj.media !== '-') {
+      return itObj.media;
+    }
+    return '-';
+  }, [selectedBimestre]);
+
   const handleDiscSort = (key) => {
     setDiscSort(prev => {
       if (prev.key === key) {
@@ -440,6 +550,9 @@ const Dashboard = ({
       } else if (key === 'pp_media') {
         valA = parseGrade(getPPMedia(a));
         valB = parseGrade(getPPMedia(b));
+      } else if (key === 'itinerario_media') {
+        valA = parseGrade(getItinerarioMedia(a));
+        valB = parseGrade(getItinerarioMedia(b));
       } else if (key === 'frequencia') {
         valA = getStudentCCFrequencia(a).num ?? -1;
         valB = getStudentCCFrequencia(b).num ?? -1;
@@ -451,10 +564,14 @@ const Dashboard = ({
         const dKey = key.replace('pp_disc_', '');
         valA = parseGrade(getStudentPPSubject(a, dKey));
         valB = parseGrade(getStudentPPSubject(b, dKey));
+      } else if (key.startsWith('itinerario_disc_')) {
+        const dKey = key.replace('itinerario_disc_', '');
+        valA = parseGrade(getStudentItinerarioSubject(a, dKey));
+        valB = parseGrade(getStudentItinerarioSubject(b, dKey));
       }
       return direction === 'asc' ? valA - valB : valB - valA;
     });
-  }, [enrichedStudents, discSort, getCCMedia, getPPMedia, getStudentCCFrequencia, getStudentCCSubject, getStudentPPSubject]);
+  }, [enrichedStudents, discSort, getCCMedia, getPPMedia, getItinerarioMedia, getStudentCCFrequencia, getStudentCCSubject, getStudentPPSubject, getStudentItinerarioSubject]);
 
   // ── Diagnóstico Contextual Limpo e Dinâmico por Bimestre ──────
   const pedagogicalStats = useMemo(() => {
@@ -778,6 +895,9 @@ const Dashboard = ({
         if (isMediasOnly) {
           row["Conselho de Classe (Média)"] = getCCMedia(s);
           row["Prova Paulista (Média)"] = getPPMedia(s);
+          if (hasItinerario) {
+            row["Itinerário Digital (Média)"] = getItinerarioMedia(s);
+          }
         }
 
         if (showConselhoClasse) {
@@ -785,6 +905,13 @@ const Dashboard = ({
             row[`Conselho de Classe - ${d.label}`] = getStudentCCSubject(s, d.key);
           });
           row["Conselho de Classe (Média)"] = getCCMedia(s);
+        }
+
+        if (showItinerario && hasItinerario) {
+          itinerarioDisciplinasList.forEach(d => {
+            row[`Itinerário Digital - ${d.label}`] = getStudentItinerarioSubject(s, d.key);
+          });
+          row["Itinerário Digital (Média)"] = getItinerarioMedia(s);
         }
 
         if (showProvaPaulista) {
@@ -1270,10 +1397,33 @@ const Dashboard = ({
                   )}
                 </button>
 
+                {hasItinerario && (
+                  <button 
+                    type="button"
+                    onClick={handleToggleItinerario}
+                    title="Exibir componentes do Itinerário Digital para o bimestre selecionado e sua média"
+                    className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                      showItinerario 
+                        ? 'bg-sky-600 text-white shadow-xs' 
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                    }`}
+                  >
+                    <span className={`w-2 h-2 rounded-full ${showItinerario ? 'bg-white' : 'bg-sky-500'}`} />
+                    <span>Itinerário Digital</span>
+                    {itinerarioDisciplinasList.length > 0 && (
+                      <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                        showItinerario ? 'bg-sky-700/80 text-sky-100' : 'bg-slate-200 text-slate-700'
+                      }`}>
+                        {itinerarioDisciplinasList.length}
+                      </span>
+                    )}
+                  </button>
+                )}
+
                 <button 
                   type="button"
                   onClick={handleSelectMediasOnly}
-                  title="Exibir somente as médias gerais consolidadas do Conselho de Classe e da Prova Paulista"
+                  title="Exibir somente as médias gerais consolidadas do Conselho de Classe, Prova Paulista e Itinerário Digital"
                   className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
                     isMediasOnly 
                       ? 'bg-white text-slate-900 shadow-2xs border border-slate-200/80 font-bold' 
@@ -1331,12 +1481,17 @@ const Dashboard = ({
                     {/* Visão de Médias: Títulos de Grupo com largura ampla para leitura fluida */}
                     {isMediasOnly && (
                       <>
-                        <th className="px-6 py-2.5 text-center bg-indigo-50/90 text-indigo-950 font-bold border-b border-indigo-200/80 text-xs tracking-wider w-64 min-w-[210px]">
+                        <th className="px-6 py-2.5 text-center bg-indigo-50/90 text-indigo-950 font-bold border-b border-indigo-200/80 text-xs tracking-wider min-w-[190px]">
                           Conselho de Classe
                         </th>
-                        <th className="px-6 py-2.5 text-center bg-blue-50/90 text-blue-950 font-bold border-b border-blue-200/80 text-xs tracking-wider w-64 min-w-[210px]">
+                        <th className="px-6 py-2.5 text-center bg-blue-50/90 text-blue-950 font-bold border-b border-blue-200/80 text-xs tracking-wider min-w-[190px]">
                           Prova Paulista
                         </th>
+                        {hasItinerario && (
+                          <th className="px-6 py-2.5 text-center bg-sky-50/90 text-sky-950 font-bold border-b border-sky-200/80 text-xs tracking-wider min-w-[190px]">
+                            Itinerário Digital
+                          </th>
+                        )}
                       </>
                     )}
 
@@ -1347,6 +1502,16 @@ const Dashboard = ({
                         className="px-4 py-2 text-center bg-indigo-50/80 text-indigo-900 font-bold border-b border-indigo-200/80 text-xs tracking-wider"
                       >
                         Conselho de Classe
+                      </th>
+                    )}
+
+                    {/* Visão do Itinerário Digital: Título de Grupo Unificado acima das disciplinas */}
+                    {showItinerario && hasItinerario && (
+                      <th 
+                        colSpan={itinerarioDisciplinasList.length + 1} 
+                        className="px-4 py-2 text-center bg-sky-50/80 text-sky-900 font-bold border-b border-sky-200/80 text-xs tracking-wider"
+                      >
+                        Itinerário Digital
                       </th>
                     )}
 
@@ -1367,7 +1532,7 @@ const Dashboard = ({
                     {isMediasOnly && (
                       <>
                         <th 
-                          className="px-6 py-2.5 cursor-pointer hover:bg-indigo-100/70 transition-colors text-center w-64 min-w-[210px] bg-indigo-50/40 border-r border-b border-indigo-100/60" 
+                          className="px-6 py-2.5 cursor-pointer hover:bg-indigo-100/70 transition-colors text-center min-w-[190px] bg-indigo-50/40 border-r border-b border-indigo-100/60" 
                           onClick={() => handleDiscSort('cc_media')}
                           title="Média consolidada do Conselho de Classe"
                         >
@@ -1379,7 +1544,7 @@ const Dashboard = ({
                           </div>
                         </th>
                         <th 
-                          className="px-6 py-2.5 cursor-pointer hover:bg-blue-100/70 transition-colors text-center w-64 min-w-[210px] bg-blue-50/40 border-b border-blue-100/60" 
+                          className="px-6 py-2.5 cursor-pointer hover:bg-blue-100/70 transition-colors text-center min-w-[190px] bg-blue-50/40 border-r border-b border-blue-100/60" 
                           onClick={() => handleDiscSort('pp_media')}
                           title="Média consolidada da Prova Paulista"
                         >
@@ -1390,6 +1555,20 @@ const Dashboard = ({
                             <ColumnSortIndicator active={discSort.key === 'pp_media'} direction={discSort.direction} />
                           </div>
                         </th>
+                        {hasItinerario && (
+                          <th 
+                            className="px-6 py-2.5 cursor-pointer hover:bg-sky-100/70 transition-colors text-center min-w-[190px] bg-sky-50/40 border-b border-sky-100/60" 
+                            onClick={() => handleDiscSort('itinerario_media')}
+                            title="Média consolidada do Itinerário Digital"
+                          >
+                            <div className="flex items-center justify-center gap-1.5">
+                              <span className="text-xs font-bold text-sky-950">
+                                {selectedBimestre === 'geral' ? 'Média Geral' : `Média ${selectedBimestre}º Bi`}
+                              </span>
+                              <ColumnSortIndicator active={discSort.key === 'itinerario_media'} direction={discSort.direction} />
+                            </div>
+                          </th>
+                        )}
                       </>
                     )}
 
@@ -1427,6 +1606,35 @@ const Dashboard = ({
                           <div className="flex items-center justify-center gap-1">
                             <span className="text-xs font-bold text-indigo-950">Frequência Geral</span>
                             <ColumnSortIndicator active={discSort.key === 'frequencia'} direction={discSort.direction} />
+                          </div>
+                        </th>
+                      </>
+                    )}
+
+                    {/* Visão do Itinerário Digital: Sub-colunas de Disciplinas + Média */}
+                    {showItinerario && hasItinerario && (
+                      <>
+                        {itinerarioDisciplinasList.map(disc => (
+                          <th
+                            key={`th-it-${disc.key}`}
+                            className="px-3.5 py-2 cursor-pointer hover:bg-sky-50/60 transition-colors text-center whitespace-nowrap border-b border-slate-200/80 bg-slate-50"
+                            onClick={() => handleDiscSort(`itinerario_disc_${disc.key}`)}
+                            title={`Nota de ${disc.label} no Itinerário Digital`}
+                          >
+                            <div className="flex items-center justify-center gap-1">
+                              <span className="text-xs font-semibold text-slate-800">{disc.label}</span>
+                              <ColumnSortIndicator active={discSort.key === `itinerario_disc_${disc.key}`} direction={discSort.direction} />
+                            </div>
+                          </th>
+                        ))}
+                        <th 
+                          className="px-4 py-2 cursor-pointer hover:bg-sky-100/70 transition-colors text-center w-36 bg-sky-50/40 border-b border-slate-200/80" 
+                          onClick={() => handleDiscSort('itinerario_media')}
+                          title="Média consolidada do Itinerário Digital"
+                        >
+                          <div className="flex items-center justify-center gap-1">
+                            <span className="text-xs font-bold text-sky-950">Média Itinerário Digital</span>
+                            <ColumnSortIndicator active={discSort.key === 'itinerario_media'} direction={discSort.direction} />
                           </div>
                         </th>
                       </>
@@ -1524,7 +1732,7 @@ const Dashboard = ({
                           </button>
                         </td>
 
-                        {/* Visão de Médias: Somente as duas médias gerais consolidadas (aumentadas para leitura fluida) */}
+                        {/* Visão de Médias: Somente as três médias gerais consolidadas (aumentadas para leitura fluida) */}
                         {isMediasOnly && (
                           <>
                             <td className="px-6 py-3.5 whitespace-nowrap text-center bg-indigo-50/15 border-b border-slate-200/70">
@@ -1533,6 +1741,11 @@ const Dashboard = ({
                             <td className="px-6 py-3.5 whitespace-nowrap text-center bg-blue-50/15 border-b border-slate-200/70">
                               {renderScoreBadge(getPPMedia(student), false, true)}
                             </td>
+                            {hasItinerario && (
+                              <td className="px-6 py-3.5 whitespace-nowrap text-center bg-sky-50/15 border-b border-slate-200/70">
+                                {renderScoreBadge(getItinerarioMedia(student), false, true)}
+                              </td>
+                            )}
                           </>
                         )}
 
@@ -1562,6 +1775,20 @@ const Dashboard = ({
                                 </span>
                               );
                             })()}
+                          </td>
+                        </>
+                      )}
+
+                      {/* Visão do Itinerário Digital: Disciplinas + Média */}
+                      {showItinerario && hasItinerario && (
+                        <>
+                          {itinerarioDisciplinasList.map(disc => (
+                            <td key={`td-it-${disc.key}`} className="px-3.5 py-3 whitespace-nowrap text-center border-b border-slate-200/70">
+                              {renderScoreBadge(getStudentItinerarioSubject(student, disc.key))}
+                            </td>
+                          ))}
+                          <td className="px-4 py-3 whitespace-nowrap text-center bg-sky-50/20 font-bold border-b border-slate-200/70">
+                            {renderScoreBadge(getItinerarioMedia(student))}
                           </td>
                         </>
                       )}

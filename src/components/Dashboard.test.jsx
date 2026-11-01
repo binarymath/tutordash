@@ -448,26 +448,118 @@ describe('Dashboard — Botões de Visão: Prova Paulista, Conselho de Classe e 
           'CIÊNCIAS': '90',
         }
       }
+    ],
+    historicoItinerario: [
+      {
+        bimestre: '3º Bimestre',
+        media: '9,00',
+        mediaNum: 9.0,
+        notas: {
+          'APROFUNDAMENTO DE FILOSOFIA - 9921': '10,0',
+          'ATUALIDADES - 50254': '8,0',
+        }
+      }
     ]
   };
 
-  it('renderiza os 3 botões principais: Prova Paulista, Conselho de Classe e Médias', () => {
-    render(<Dashboard {...defaultProps} allStudents={[studentComHistoricos]} sortedData={[studentComHistoricos]} />);
-    expect(screen.getByRole('button', { name: /prova paulista/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /conselho de classe/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /médias/i })).toBeInTheDocument();
+  const defaultItinerarioData = [
+    { turmaPlanilha: '1A', bimestre: '3º Bimestre' }
+  ];
+
+  it('NÃO renderiza o botão nem a coluna de Itinerário Digital se o link não foi configurado (hasItinerarioUrl = false)', () => {
+    render(
+      <Dashboard 
+        {...defaultProps} 
+        allStudents={[studentComHistoricos]} 
+        sortedData={[studentComHistoricos]} 
+        hasItinerarioUrl={false}
+        itinerarioData={defaultItinerarioData}
+      />
+    );
+    expect(screen.queryByRole('button', { name: /itinerário/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/itinerário/i)).not.toBeInTheDocument();
   });
 
-  it('inicia no modo Médias exibindo somente as médias gerais consolidadas das duas notas', () => {
-    render(<Dashboard {...defaultProps} allStudents={[studentComHistoricos]} sortedData={[studentComHistoricos]} />);
+  it('NÃO renderiza o botão nem coluna se a turma selecionada não existe na planilha do itinerário', () => {
+    render(
+      <Dashboard 
+        {...defaultProps} 
+        allStudents={[studentComHistoricos]} 
+        sortedData={[studentComHistoricos]} 
+        hasItinerarioUrl={true}
+        itinerarioData={[{ turmaPlanilha: '3E' }]} // Somente 3E na planilha de itinerário
+        filterMode="turma"
+        selectedValue="1A" // Aluno está na 1A
+      />
+    );
+    expect(screen.queryByRole('button', { name: /itinerário/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/itinerário/i)).not.toBeInTheDocument();
+  });
+
+  it('renderiza os botões principais de visão incluindo Itinerário Digital ao lado direito de Conselho de Classe quando configurado e com turma existente', () => {
+    render(
+      <Dashboard 
+        {...defaultProps} 
+        allStudents={[studentComHistoricos]} 
+        sortedData={[studentComHistoricos]} 
+        hasItinerarioUrl={true}
+        itinerarioData={defaultItinerarioData}
+      />
+    );
+    const btnPP = screen.getByRole('button', { name: /prova paulista/i });
+    const btnCC = screen.getByRole('button', { name: /conselho de classe/i });
+    const btnIt = screen.getByRole('button', { name: /itinerário digital/i });
+    const btnMedias = screen.getByRole('button', { name: /médias/i });
+
+    expect(btnPP).toBeInTheDocument();
+    expect(btnCC).toBeInTheDocument();
+    expect(btnIt).toBeInTheDocument();
+    expect(btnMedias).toBeInTheDocument();
+
+    // Verifica que o botão Itinerário Digital vem imediatamente após Conselho de Classe no DOM
+    expect(btnCC.compareDocumentPosition(btnIt)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('inicia no modo Médias exibindo as médias gerais consolidadas de Conselho de Classe, Prova Paulista e Itinerário Digital', () => {
+    render(
+      <Dashboard 
+        {...defaultProps} 
+        allStudents={[studentComHistoricos]} 
+        sortedData={[studentComHistoricos]} 
+        hasItinerarioUrl={true}
+        itinerarioData={defaultItinerarioData}
+      />
+    );
     
     // Deve exibir botão e cabeçalho por extenso
     expect(screen.getAllByText('Conselho de Classe').length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText('Prova Paulista').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Itinerário Digital').length).toBeGreaterThanOrEqual(1);
     
     // NÃO deve exibir colunas individuais de disciplinas
     expect(screen.queryByText(/história/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/ciências/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/atualidades/i)).not.toBeInTheDocument();
+  });
+
+  it('exibe as disciplinas do Itinerário Digital e sua média ao clicar em Itinerário Digital', () => {
+    render(
+      <Dashboard 
+        {...defaultProps} 
+        allStudents={[studentComHistoricos]} 
+        sortedData={[studentComHistoricos]} 
+        hasItinerarioUrl={true}
+        itinerarioData={defaultItinerarioData}
+      />
+    );
+    
+    const btnIt = screen.getByRole('button', { name: /itinerário digital/i });
+    fireEvent.click(btnIt);
+
+    // Deve exibir disciplina/componente do Itinerário Digital
+    expect(screen.getByText(/atualidades/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/itinerário digital/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Média Itinerário Digital')).toBeInTheDocument();
   });
 
   it('exibe as disciplinas da Prova Paulista e sua média ao clicar em Prova Paulista', () => {

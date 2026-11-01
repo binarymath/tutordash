@@ -9,6 +9,7 @@ import { useNotes } from './hooks/useNotes';
 import { useProvas } from './hooks/useProvas';
 import { useConceitos } from './hooks/useConceitos';
 import { useDisciplinaSheet } from './hooks/useDisciplinaSheet';
+import { useItinerario } from './hooks/useItinerario';
 
 import ConfigModal    from './components/ConfigModal';
 import LinksModal     from './components/LinksModal';
@@ -50,13 +51,31 @@ const App = () => {
           }
         };
       }
+
+      let loadedProfiles = (parsed.profiles && Object.keys(parsed.profiles).length > 0)
+        ? { ...parsed.profiles }
+        : { ...defaultData.profiles };
+
+      // Se existem outros períodos e "Principal" está presente mas sem uso/migrado,
+      // limpa "Principal" para honrar a substituição por "+ Novo Período"
+      const profileKeys = Object.keys(loadedProfiles);
+      if (profileKeys.length > 1 && loadedProfiles['Principal']) {
+        const principalData = loadedProfiles['Principal'];
+        const isPrincipalEmpty = !principalData.studentsUrl && !principalData.notesUrl && !principalData.provaUrl;
+        if (isPrincipalEmpty || parsed.activeProfile !== 'Principal') {
+          delete loadedProfiles['Principal'];
+        }
+      }
+
+      const activeProfile = (parsed.activeProfile && loadedProfiles[parsed.activeProfile])
+        ? parsed.activeProfile
+        : Object.keys(loadedProfiles)[0] || 'Principal';
+
       return {
         ...defaultData,
         ...parsed,
-        profiles: {
-          ...defaultData.profiles,
-          ...(parsed.profiles || {})
-        }
+        activeProfile,
+        profiles: loadedProfiles
       };
     } catch {
       return defaultData;
@@ -158,7 +177,7 @@ const App = () => {
   const saveProfile = (nome, configUrls) => {
     setMultiConfig(prev => {
       const defaultProfile = {
-        studentsUrl: '', notesUrl: '', provaUrl: '', conceitoUrl: '', formLink: '', disciplinaUrl: '', customLinks: []
+        studentsUrl: '', notesUrl: '', provaUrl: '', conceitoUrl: '', formLink: '', disciplinaUrl: '', itinerarioUrl: '', customLinks: []
       };
       const existing = prev.profiles[nome] || defaultProfile;
       return {
@@ -179,7 +198,7 @@ const App = () => {
 
   const activeProfile = multiConfig.activeProfile || Object.keys(multiConfig.profiles)[0] || 'Principal';
   const defaultProfileData = {
-    studentsUrl: '', notesUrl: '', provaUrl: '', conceitoUrl: '', formLink: '', disciplinaUrl: '', customLinks: []
+    studentsUrl: '', notesUrl: '', provaUrl: '', conceitoUrl: '', formLink: '', disciplinaUrl: '', itinerarioUrl: '', customLinks: []
   };
   const config = {
     ...defaultProfileData,
@@ -245,12 +264,14 @@ const App = () => {
   const safeProvaUrl      = hasLgpdConsent ? config.provaUrl : '';
   const safeConceitoUrl   = hasLgpdConsent ? config.conceitoUrl : '';
   const safeDisciplinaUrl = hasLgpdConsent ? (config.disciplinaUrl || '') : '';
+  const safeItinerarioUrl = hasLgpdConsent ? (config.itinerarioUrl || '') : '';
 
   const { data: dataRaw = [], isLoading: isLoadingStudents, isFetching: isFetchingStudents, error: errorStudents } = useStudents(safeStudentsUrl);
   const { data: annotations = [], isLoading: isLoadingNotes, isFetching: isFetchingNotes, error: errorNotes } = useNotes(safeNotesUrl);
   const { data: provaData = [], isLoading: isLoadingProvas, isFetching: isFetchingProvas, error: errorProvas } = useProvas(safeProvaUrl);
   const { data: conceitoData = [], isLoading: isLoadingConceitos, isFetching: isFetchingConceitos, error: errorConceitos } = useConceitos(safeConceitoUrl);
   const { data: disciplinaData = null, isLoading: isLoadingDisciplina, error: errorDisciplina } = useDisciplinaSheet(safeDisciplinaUrl);
+  const { data: itinerarioData = [], isLoading: isLoadingItinerario, isFetching: isFetchingItinerario, error: errorItinerario } = useItinerario(safeItinerarioUrl);
 
   const data = useMemo(() => {
     // Coleta o conjunto de turmas válidas presentes no Mapão SED (se o Mapão estiver carregado)
@@ -491,6 +512,30 @@ const App = () => {
         historicoProvas.sort((a, b) => getBimestreNum(a.bimestre) - getBimestreNum(b.bimestre));
         const provaInfo = historicoProvas.length > 0 ? historicoProvas[historicoProvas.length - 1] : null;
 
+        let itinerarioDoAlunoRaw = itinerarioData.filter(it => it.normalizedName === normName);
+        const itinerarioMap = new Map();
+        itinerarioDoAlunoRaw.forEach(it => {
+          if (it.bimestre) {
+            const bNum = getBimestreNum(it.bimestre);
+            if (bNum > 0 && !itinerarioMap.has(bNum)) {
+              itinerarioMap.set(bNum, it);
+            }
+          }
+        });
+        let historicoItinerario = Array.from(itinerarioMap.values());
+        historicoItinerario.sort((a, b) => getBimestreNum(a.bimestre) - getBimestreNum(b.bimestre));
+        const ultimoItinerario = historicoItinerario.length > 0 ? historicoItinerario[historicoItinerario.length - 1] : null;
+
+        const itinerarioMediaGeral = (() => {
+          const allNums = [];
+          historicoItinerario.forEach(it => {
+            if (it.mediaNum != null) allNums.push(it.mediaNum);
+          });
+          if (allNums.length === 0) return ultimoItinerario?.media || '-';
+          const avg = allNums.reduce((a, b) => a + b, 0) / allNums.length;
+          return avg.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        })();
+
         let conceitosDoAlunoRaw = conceitoData.filter(c => c.normalizedName === normName);
         
         const conceitosMap = new Map();
@@ -664,6 +709,9 @@ const App = () => {
             ccMat: quickMat, ccPort: quickPort,
             historicoConceitos: conceitosDoAluno,
             historicoProvas: historicoProvas,
+            historicoItinerario: historicoItinerario,
+            itinerarioMedia: itinerarioMediaGeral,
+            itinerarioNotas: ultimoItinerario ? ultimoItinerario.notas : null,
             consilhoBimestral,
             ultimoBimNome: ultimoBimestre ? ultimoBimestre.bimestre : 'Sem Dados',
             situacao: situacaoAtual,
@@ -677,7 +725,7 @@ const App = () => {
 
     });
     return list.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-  }, [data, annotations, provaData, conceitoData]);
+  }, [data, annotations, provaData, conceitoData, itinerarioData]);
 
   const studentProfile = useMemo(() => {
     if (!selectedStudent) return null;
@@ -1110,6 +1158,10 @@ const App = () => {
         profiles={multiConfig.profiles}
         onChangeProfile={changeProfile}
         onRenameProfile={renameProfile}
+        onCreateProfile={(novoNome) => {
+          changeProfile(novoNome);
+          setShowSettings(true);
+        }}
         onOpenSettings={() => setShowSettings(true)}
         onOpenLinksModal={() => setShowLinksModal(true)}
         showStickyName={showStickyName}
@@ -1134,6 +1186,8 @@ const App = () => {
                 allStudents={allStudents}
                 conceitoData={conceitoData}
                 provaData={provaData}
+                itinerarioData={itinerarioData}
+                hasItinerarioUrl={!!config.itinerarioUrl}
                 disciplinaData={disciplinaData}
                 isLoadingDisciplina={isLoadingDisciplina}
                 disciplinaError={errorDisciplina}
@@ -1149,6 +1203,8 @@ const App = () => {
               <Dashboard
                 allStudents={allStudents}
                 conceitoData={conceitoData}
+                itinerarioData={itinerarioData}
+                hasItinerarioUrl={!!config.itinerarioUrl}
                 sortedData={sortedData}
                 filterMode={filterMode}
                 setFilterMode={setFilterMode}
@@ -1218,6 +1274,8 @@ const App = () => {
                 filteredStudents={filteredStudents}
                 conceitoData={conceitoData}
                 provaData={provaData}
+                itinerarioData={itinerarioData}
+                hasItinerarioUrl={!!config.itinerarioUrl}
                 allStudents={allStudents}
               />
             )}

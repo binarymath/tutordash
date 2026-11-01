@@ -99,11 +99,11 @@ const ConfigModal = ({ activeProfile, profiles, changeProfile, saveProfile, dele
   const [showPolicyModal, setShowPolicyModal] = useState(false);
   const [promptModal, setPromptModal] = useState(null);
   // Local state para editar as urls da aba atual antes de salvar
-  const [localConfig, setLocalConfig] = useState(profiles[activeProfile] || { studentsUrl: '', notesUrl: '', provaUrl: '', conceitoUrl: '', formLink: '', disciplinaUrl: '', customLinks: [] });
+  const [localConfig, setLocalConfig] = useState(profiles[activeProfile] || { studentsUrl: '', notesUrl: '', provaUrl: '', conceitoUrl: '', formLink: '', disciplinaUrl: '', itinerarioUrl: '', customLinks: [] });
 
   // Quando o profile selecionado via props muda, atualiza o localConfig imediatamente
   useEffect(() => {
-    setLocalConfig(profiles[activeProfile] || { studentsUrl: '', notesUrl: '', provaUrl: '', conceitoUrl: '', formLink: '', disciplinaUrl: '', customLinks: [] });
+    setLocalConfig(profiles[activeProfile] || { studentsUrl: '', notesUrl: '', provaUrl: '', conceitoUrl: '', formLink: '', disciplinaUrl: '', itinerarioUrl: '', customLinks: [] });
   }, [activeProfile, profiles]);
 
   const handleTabChange = (nome) => {
