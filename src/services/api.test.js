@@ -22,6 +22,7 @@ import {
   fetchNotes,
   fetchProvas,
   fetchConceitos,
+  fetchItinerario,
   getXLSX,
 } from './api';
 
@@ -582,3 +583,47 @@ describe('fetchConceitos', () => {
     expect(result[2].situacao).toBe('Não Comparecimento');
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// fetchItinerario
+// ─────────────────────────────────────────────────────────────────────────────
+describe('fetchItinerario', () => {
+  it('retorna array vazio quando URL é vazia ou nula', async () => {
+    const result = await fetchItinerario('');
+    expect(result).toEqual([]);
+  });
+
+  it('processa e agrega múltiplos componentes por aluno, calculando notas e média', async () => {
+    mockFetch();
+    const sheetData = [
+      ['Tipo de Ensino', 'Itinerário', 'Componente', 'NR RA', 'Nome', '(%) Participação', '(%) Acertos'],
+      ['NOVO_ENSINO_MEDIO', 'HUMANAS', 'APROFUNDAMENTO DE FILOSOFIA - 9921', 101, 'CARLA ELOISA', 1, 1],
+      ['NOVO_ENSINO_MEDIO', 'HUMANAS', 'APROFUNDAMENTO DE GEOGRAFIA - 9920', 101, 'CARLA ELOISA', 1, 0.8],
+      ['NOVO_ENSINO_MEDIO', 'HUMANAS', 'APROFUNDAMENTO DE FILOSOFIA - 9921', 102, 'ANA JULYA', 0, undefined],
+      ['Total', '', '', '', 'Total Geral', '', ''],
+    ];
+
+    XLSX.read.mockReturnValue({
+      SheetNames: ['3A-2B'],
+      Sheets: { '3A-2B': {} }
+    });
+    XLSX.utils.sheet_to_json.mockReturnValue(sheetData);
+
+    const result = await fetchItinerario('https://docs.google.com/spreadsheets/d/ITINERARIO/edit');
+    expect(result).toHaveLength(2);
+
+    const carla = result.find(r => r.nomeOriginal === 'CARLA ELOISA');
+    expect(carla).toBeDefined();
+    expect(carla.turmaPlanilha).toBe('3A');
+    expect(carla.bimestre).toBe('2º Bimestre');
+    expect(carla.notas['APROFUNDAMENTO DE FILOSOFIA - 9921']).toBe('10,0');
+    expect(carla.notas['APROFUNDAMENTO DE GEOGRAFIA - 9920']).toBe('8,0');
+    expect(carla.media).toBe('9,00');
+
+    const ana = result.find(r => r.nomeOriginal === 'ANA JULYA');
+    expect(ana).toBeDefined();
+    expect(ana.notas['APROFUNDAMENTO DE FILOSOFIA - 9921']).toBe('-');
+    expect(ana.media).toBe('-');
+  });
+});
+

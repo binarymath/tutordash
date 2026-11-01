@@ -244,5 +244,55 @@ describe('Header', () => {
     fireEvent.click(screen.getByRole('button', { name: /salvar/i }));
     expect(onRenameProfile).toHaveBeenCalledWith('Principal', 'Ensino Médio');
   });
+
+  it('exibe botão "+ Novo Período" e permite criar novo período via modal', () => {
+    const onCreateProfile = vi.fn();
+    const profiles = {
+      'Ensino Médio': { studentsUrl: '' },
+      'Ensino Fundamental': { studentsUrl: '' }
+    };
+
+    render(
+      <Header
+        {...defaultProps}
+        activeProfile="Ensino Médio"
+        profiles={profiles}
+        onCreateProfile={onCreateProfile}
+      />
+    );
+
+    const addBtn = screen.getByRole('button', { name: /\+ Novo Período/i });
+    expect(addBtn).toBeInTheDocument();
+    fireEvent.click(addBtn);
+
+    expect(screen.getByRole('heading', { name: 'Novo Período' })).toBeInTheDocument();
+    const input = screen.getByPlaceholderText(/Ex: Ensino Fundamental, Noturno/i);
+    fireEvent.change(input, { target: { value: 'Noturno' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(onCreateProfile).toHaveBeenCalledWith('Noturno');
+  });
+
+  it('substitui o botão Principal por + Novo Período quando o período ativo é outro período customizado', () => {
+    const profiles = {
+      Principal: { studentsUrl: '' },
+      'Ensino Médio': { studentsUrl: '' },
+      'Ensino Fundamental': { studentsUrl: '' }
+    };
+
+    render(
+      <Header
+        {...defaultProps}
+        activeProfile="Ensino Médio"
+        profiles={profiles}
+      />
+    );
+
+    // "Principal" não deve estar visível como botão quando o usuário está em "Ensino Médio"
+    expect(screen.queryByRole('button', { name: 'Principal' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ensino Médio' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ensino Fundamental' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /\+ Novo Período/i })).toBeInTheDocument();
+  });
 });
 

@@ -13,7 +13,7 @@ import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis,
   CartesianGrid, Tooltip as RechartsTooltip, Legend, LabelList
 } from 'recharts';
-import { parseGrade, toScale10, formatDisciplina, getSerieFromTurma, isStudentActive, findMatchingDisciplina, formatTurmaDisplay } from '../utils/helpers';
+import { parseGrade, toScale10, formatTurma, formatDisciplina, getSerieFromTurma, isStudentActive, findMatchingDisciplina, formatTurmaDisplay, matchesBimestre } from '../utils/helpers';
 import SpeedometerGauge from './SpeedometerGauge';
 import DisciplinaTableSection from './DisciplinaTableSection';
 
@@ -52,6 +52,8 @@ const ClassProfile = ({
   allStudents = [],
   conceitoData = [],
   provaData = [],
+  itinerarioData = [],
+  hasItinerarioUrl = false,
   disciplinaData = null,
   isLoadingDisciplina = false,
   disciplinaError = null,
@@ -60,7 +62,7 @@ const ClassProfile = ({
   onSelectStudent
 }) => {
   // ── 1. Estados e Configurações ──────────────────────────────────────
-  // 'PP' (Prova Paulista) ou 'CC' (Conselho de Classe)
+  // 'PP' (Prova Paulista), 'CC' (Conselho de Classe) ou 'IT' (Itinerário Digital)
   const [activeAvaliacao, setActiveAvaliacao] = useState('PP');
   // Disciplina selecionada ('Geral' ou nome formatado)
   const [selectedDisc, setSelectedDisc] = useState('Geral');
@@ -107,6 +109,22 @@ const ClassProfile = ({
     return allStudents.filter(s => s.turma === selectedTurma && isStudentActive(s.situacao));
   }, [allStudents, selectedTurma]);
 
+  // Verifica se a turma selecionada possui Itinerário Digital na planilha configurada
+  const hasTurmaItinerario = useMemo(() => {
+    if (!hasItinerarioUrl || !itinerarioData || itinerarioData.length === 0) return false;
+    const turmaFmt = formatTurma(selectedTurma);
+    const hasInPlanilha = itinerarioData.some(d => formatTurma(d.turmaPlanilha || d.turma || '') === turmaFmt);
+    const hasInStudents = studentsInTurma.some(s => (s.historicoItinerario || []).length > 0 || (s.itinerarioMedia && s.itinerarioMedia !== '-'));
+    return hasInPlanilha || hasInStudents;
+  }, [hasItinerarioUrl, itinerarioData, selectedTurma, studentsInTurma]);
+
+  // Se a turma atual não possui itinerário mas a avaliação 'IT' estava ativa, retorna para Prova Paulista
+  useEffect(() => {
+    if (!hasTurmaItinerario && activeAvaliacao === 'IT') {
+      setActiveAvaliacao('PP');
+    }
+  }, [hasTurmaItinerario, activeAvaliacao]);
+
   // Inicializa e sincroniza globalSlice e individualSlices com o total da turma
   useEffect(() => {
     const total = studentsInTurma.length || 1;
@@ -124,10 +142,11 @@ const ClassProfile = ({
   const bimestresDisponiveis = useMemo(() => {
     const setBim = new Set([
       ...conceitoData.map(c => c.bimestre),
-      ...provaData.map(p => p.bimestre)
+      ...provaData.map(p => p.bimestre),
+      ...(itinerarioData || []).map(it => it.bimestre)
     ]);
     return Array.from(setBim).filter(Boolean).sort();
-  }, [conceitoData, provaData]);
+  }, [conceitoData, provaData, itinerarioData]);
 
   // Mapa rápido de nome normalizado -> turma
   const studentTurmaMap = useMemo(() => {
@@ -156,6 +175,29 @@ const ClassProfile = ({
           }
         });
       });
+    } else if (activeAvaliacao === 'IT') {
+      (itinerarioData || []).forEach(reg => {
+        const isSerie = normNamesSerieSet.has(reg.normalizedName) || getSerieFromTurma(reg.turmaPlanilha) === serieLabel;
+        if (!isSerie || !reg.notas) return;
+        Object.entries(reg.notas).forEach(([k, valRaw]) => {
+          const n = toScale10(valRaw);
+          if (n !== null || (valRaw && valRaw !== '-')) {
+            const cleanLabel = k.replace(/\s*-\s*\d+$/, '').trim();
+            const d = formatDisciplina(cleanLabel) || cleanLabel;
+            if (d) set.add(d);
+          }
+        });
+      });
+
+      studentsInTurma.forEach(s => {
+        (s.historicoItinerario || []).forEach(it => {
+          Object.keys(it.notas || {}).forEach(k => {
+            const cleanLabel = k.replace(/\s*-\s*\d+$/, '').trim();
+            const d = formatDisciplina(cleanLabel) || cleanLabel;
+            if (d) set.add(d);
+          });
+        });
+      });
     } else {
       conceitoData.forEach(reg => {
         const isSerie = normNamesSerieSet.has(reg.normalizedName) || getSerieFromTurma(reg.turmaPlanilha) === serieLabel;
@@ -170,7 +212,7 @@ const ClassProfile = ({
       });
     }
     return ['Geral', ...Array.from(set).sort()];
-  }, [activeAvaliacao, provaData, conceitoData, allStudents, serieLabel]);
+  }, [activeAvaliacao, provaData, conceitoData, itinerarioData, allStudents, studentsInTurma, serieLabel]);
 
   useEffect(() => {
     if (selectedDisc !== 'Geral' && !availableDisciplines.includes(selectedDisc)) {
@@ -188,20 +230,25 @@ const ClassProfile = ({
     return (student, avaliacao, disc, targetBimestre = null) => {
       if (!student) return null;
       const isPP = avaliacao === 'PP';
-      const hist = isPP ? student.historicoProvas || [] : student.historicoConceitos || [];
+      const isIT = avaliacao === 'IT';
+      const hist = isPP 
+        ? (student.historicoProvas || []) 
+        : isIT 
+          ? (student.historicoItinerario || []) 
+          : (student.historicoConceitos || []);
 
       const filteredHist = targetBimestre
         ? hist.filter(h => {
             if (!h || !h.bimestre) return false;
             const normA = h.bimestre.replace('º Bimestre', 'º Bi').trim();
             const normB = targetBimestre.replace('º Bimestre', 'º Bi').trim();
-            return normA === normB || h.bimestre === targetBimestre;
+            return normA === normB || h.bimestre === targetBimestre || matchesBimestre(h.bimestre, targetBimestre);
           })
         : hist;
 
       if (!filteredHist.length) {
         if (!targetBimestre && disc === 'Geral') {
-          const raw = isPP ? student.provaPaulista : student.consilhoBimestral;
+          const raw = isPP ? student.provaPaulista : isIT ? student.itinerarioMedia : student.consilhoBimestral;
           const val = parseFloat(String(raw || '').replace(',', '.'));
           return !isNaN(val) && val >= 0 ? val : null;
         }
@@ -214,11 +261,12 @@ const ClassProfile = ({
       filteredHist.forEach(reg => {
         if (!reg?.notas) return;
         Object.entries(reg.notas).forEach(([key, valRaw]) => {
-          const formatted = formatDisciplina(key);
-          const match = disc === 'Geral' || formatted === disc || (formatted.length > 12 && `${formatted.substring(0, 10)}.` === disc);
+          const cleanLabel = key.replace(/\s*-\s*\d+$/, '').trim();
+          const formatted = formatDisciplina(cleanLabel) || cleanLabel;
+          const match = disc === 'Geral' || formatted === disc || key === disc || (formatted.length > 12 && `${formatted.substring(0, 10)}.` === disc);
           if (match) {
-            const nota = isPP ? toScale10(valRaw) : parseGrade(valRaw);
-            if (nota !== null && (isPP ? nota >= 0 : nota > 0)) {
+            const nota = (isPP || isIT) ? toScale10(valRaw) : parseGrade(valRaw);
+            if (nota !== null && (isPP || isIT ? nota >= 0 : nota > 0)) {
               sum += nota;
               count++;
             }
@@ -228,7 +276,7 @@ const ClassProfile = ({
 
       if (count === 0) return null;
       const res = sum / count;
-      return isPP ? Number(res.toFixed(2)) : Number(res.toFixed(1));
+      return (isPP || isIT) ? Number(res.toFixed(2)) : Number(res.toFixed(1));
     };
   }, []);
 
@@ -237,15 +285,19 @@ const ClassProfile = ({
     const total = studentsInTurma.length;
     let ccSum = 0, ccCnt = 0;
     let ppSum = 0, ppCnt = 0;
+    let itSum = 0, itCnt = 0;
     studentsInTurma.forEach(s => {
       const nCC = parseFloat(String(s.consilhoBimestral || '').replace(',', '.'));
       if (!isNaN(nCC) && nCC >= 0) { ccSum += nCC; ccCnt++; }
       const nPP = parseFloat(String(s.provaPaulista || '').replace(',', '.'));
       if (!isNaN(nPP) && nPP >= 0) { ppSum += nPP; ppCnt++; }
+      const nIT = parseFloat(String(s.itinerarioMedia || '').replace(',', '.'));
+      if (!isNaN(nIT) && nIT >= 0) { itSum += nIT; itCnt++; }
     });
 
     const mediaOficialCC = ccCnt > 0 ? Number((ccSum / ccCnt).toFixed(1)) : null;
     const mediaOficialPP = ppCnt > 0 ? Number((ppSum / ppCnt).toFixed(2)) : null;
+    const mediaOficialIT = itCnt > 0 ? Number((itSum / itCnt).toFixed(2)) : null;
 
     // Calcular rankings da turma entre todas as turmas da escola
     const turmaScoresPP = new Map();
@@ -300,6 +352,7 @@ const ClassProfile = ({
       total,
       mediaOficialPP: mediaOficialPP !== null ? mediaOficialPP.toFixed(2) : '-',
       mediaOficialCC: mediaOficialCC !== null ? mediaOficialCC.toFixed(1) : '-',
+      mediaOficialIT: mediaOficialIT !== null ? mediaOficialIT.toFixed(2) : '-',
       rankPP: posPP !== -1 ? posPP + 1 : '-',
       totalPP: rankListPP.length,
       rankPPSerie: posPPSerie !== -1 ? posPPSerie + 1 : '-',
@@ -315,50 +368,53 @@ const ClassProfile = ({
   // Colunas Oficiais Bimestre a Bimestre (Turma Inteira vs Nível e Escola)
   const officialBimestralData = useMemo(() => {
     const isPP = activeAvaliacao === 'PP';
+    const isIT = activeAvaliacao === 'IT';
     const targetSerie = serieLabel;
     const studentsInSerie = allStudents.filter(s => getSerieFromTurma(s.turma) === targetSerie);
     const normNamesSerieSet = new Set(studentsInSerie.map(s => s.normalizedName));
     const normNamesTurmaSet = new Set(studentsInTurma.map(s => s.normalizedName));
     const normNamesSchoolSet = new Set(allStudents.map(s => s.normalizedName));
 
-    const dataSet = isPP ? provaData : conceitoData;
+    const dataSet = isPP ? provaData : isIT ? (itinerarioData || []) : conceitoData;
 
     return bimestresDisponiveis.map(bim => {
       const bimLabel = bim.replace('º Bimestre', 'º Bi');
-      const regsBim = dataSet.filter(r => r.bimestre === bim && r.notas);
+      const regsBim = dataSet.filter(r => (r.bimestre === bim || matchesBimestre(r.bimestre, bim)) && r.notas);
 
       let turmaSum = 0, turmaCnt = 0;
       let serieSum = 0, serieCnt = 0;
       let escolaSum = 0, escolaCnt = 0;
 
       regsBim.forEach(reg => {
-        const isMinhaTurma = normNamesTurmaSet.has(reg.normalizedName) || reg.turmaPlanilha === selectedTurma;
+        const isMinhaTurma = normNamesTurmaSet.has(reg.normalizedName) || formatTurma(reg.turmaPlanilha) === formatTurma(selectedTurma);
         const isMinhaSerie = normNamesSerieSet.has(reg.normalizedName) || getSerieFromTurma(reg.turmaPlanilha) === targetSerie;
         const isMinhaEscola = normNamesSchoolSet.has(reg.normalizedName) || Boolean(reg.turmaPlanilha);
         if (!isMinhaEscola) return;
         if (reg.situacao && !isStudentActive(reg.situacao)) return;
 
         Object.entries(reg.notas || {}).forEach(([k, valRaw]) => {
-          const formatted = formatDisciplina(k);
-          const match = selectedDisc === 'Geral' || formatted === selectedDisc || (formatted.length > 12 && `${formatted.substring(0, 10)}.` === selectedDisc);
+          const cleanLabel = k.replace(/\s*-\s*\d+$/, '').trim();
+          const formatted = formatDisciplina(cleanLabel) || cleanLabel;
+          const match = selectedDisc === 'Geral' || formatted === selectedDisc || k === selectedDisc || (formatted.length > 12 && `${formatted.substring(0, 10)}.` === selectedDisc);
           if (match) {
-            const nota = isPP ? toScale10(valRaw) : parseGrade(valRaw);
-            if (nota !== null && (isPP ? nota >= 0 : nota > 0)) {
+            const nota = (isPP || isIT) ? toScale10(valRaw) : parseGrade(valRaw);
+            if (nota !== null && (isPP || isIT ? nota >= 0 : nota > 0)) {
               escolaSum += nota; escolaCnt++;
               if (isMinhaSerie) {
                 serieSum += nota; serieCnt++;
-              }
-              if (isMinhaTurma) {
-                turmaSum += nota; turmaCnt++;
+                if (isMinhaTurma) {
+                  turmaSum += nota; turmaCnt++;
+                }
               }
             }
           }
         });
       });
 
-      const turmaMedia = turmaCnt > 0 ? Number((turmaSum / turmaCnt).toFixed(isPP ? 2 : 1)) : 0;
-      const serieMedia = serieCnt > 0 ? Number((serieSum / serieCnt).toFixed(isPP ? 2 : 1)) : 0;
-      const escolaMedia = escolaCnt > 0 ? Number((escolaSum / escolaCnt).toFixed(isPP ? 2 : 1)) : 0;
+      const precision = (isPP || isIT) ? 2 : 1;
+      const turmaMedia = turmaCnt > 0 ? Number((turmaSum / turmaCnt).toFixed(precision)) : 0;
+      const serieMedia = serieCnt > 0 ? Number((serieSum / serieCnt).toFixed(precision)) : 0;
+      const escolaMedia = escolaCnt > 0 ? Number((escolaSum / escolaCnt).toFixed(precision)) : 0;
 
       return {
         bimestre: bimLabel,
@@ -366,10 +422,10 @@ const ClassProfile = ({
         turmaMedia,
         serieMedia,
         escolaMedia,
-        diferenca: Number((turmaMedia - serieMedia).toFixed(isPP ? 2 : 1))
+        diferenca: Number((turmaMedia - serieMedia).toFixed(precision))
       };
     });
-  }, [activeAvaliacao, bimestresDisponiveis, selectedDisc, provaData, conceitoData, allStudents, studentsInTurma, selectedTurma, serieLabel]);
+  }, [activeAvaliacao, bimestresDisponiveis, selectedDisc, provaData, conceitoData, itinerarioData, allStudents, studentsInTurma, selectedTurma, serieLabel]);
 
   // ── 4. Classificação dos Alunos da Turma ───────────────────────────
   const rankingAnalysis = useMemo(() => {
@@ -489,7 +545,7 @@ const ClassProfile = ({
   // ── 5. ATO 2: Fileira de Velocímetros (Média Geral + Todos os Bimestres Lado a Lado) ──
   const speedometerCards = useMemo(() => {
     const totalTurma = rankingAnalysis.totalTurma || 1;
-    const isPP = activeAvaliacao === 'PP';
+    const isPrecision2 = activeAvaliacao === 'PP' || activeAvaliacao === 'IT';
     const cards = [];
 
     // 1. Velocímetro Principal: Média Geral (Consolidada)
@@ -499,7 +555,7 @@ const ClassProfile = ({
     const clampedGeral = Math.min(Math.max(sliceGeral, 1), totalTurma);
     const topGeral = rankingAnalysis.rankedList.slice(0, clampedGeral);
     const scoreGeral = topGeral.length > 0
-      ? Number((topGeral.reduce((acc, c) => acc + c.score, 0) / topGeral.length).toFixed(isPP ? 2 : 1))
+      ? Number((topGeral.reduce((acc, c) => acc + c.score, 0) / topGeral.length).toFixed(isPrecision2 ? 2 : 1))
       : 0;
 
     cards.push({
@@ -532,7 +588,7 @@ const ClassProfile = ({
       const topBim = studentsWithBim.slice(0, clampedBim);
 
       const scoreBim = topBim.length > 0
-        ? Number((topBim.reduce((acc, c) => acc + c.bimScore, 0) / topBim.length).toFixed(isPP ? 2 : 1))
+        ? Number((topBim.reduce((acc, c) => acc + c.bimScore, 0) / topBim.length).toFixed(isPrecision2 ? 2 : 1))
         : 0;
 
       cards.push({
@@ -673,7 +729,7 @@ const ClassProfile = ({
             </div>
 
             {/* Cards Oficiais de Ranking e Médias */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 w-full lg:w-auto">
+            <div className={`grid grid-cols-2 ${hasTurmaItinerario && officialClassMetrics.mediaOficialIT !== '-' ? 'sm:grid-cols-3 lg:grid-cols-6' : 'sm:grid-cols-5'} gap-3 w-full lg:w-auto`}>
               <div className="bg-white p-4 rounded-2xl border border-slate-300 shadow-md text-center min-w-[110px]">
                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Alunos Ativos</p>
                 <p className="text-2xl font-black text-slate-800 mt-1">{officialClassMetrics.total}</p>
@@ -691,6 +747,14 @@ const ClassProfile = ({
                 <p className="text-2xl font-black text-purple-700 mt-1">{officialClassMetrics.mediaOficialCC}</p>
                 <p className="text-[9px] text-slate-400 font-medium mt-0.5">Nível: {officialClassMetrics.mediaNivelCC}</p>
               </div>
+
+              {hasTurmaItinerario && officialClassMetrics.mediaOficialIT !== '-' && (
+                <div className="bg-white p-4 rounded-2xl border border-slate-300 shadow-md text-center min-w-[110px]">
+                  <p className="text-[10px] font-black text-blue-600 uppercase tracking-widest">Itinerário Digital</p>
+                  <p className="text-2xl font-black text-blue-700 mt-1">{officialClassMetrics.mediaOficialIT}</p>
+                  <p className="text-[9px] text-slate-400 font-medium mt-0.5">Média da Turma</p>
+                </div>
+              )}
 
               <div className="bg-white p-4 rounded-2xl border border-slate-300 shadow-md text-center min-w-[110px]">
                 <p className="text-[10px] font-black text-amber-600 uppercase tracking-widest">Posição no Nível</p>
@@ -728,7 +792,7 @@ const ClassProfile = ({
               </h3>
             </div>
 
-            {/* Alternador de Prova Paulista vs Conselho */}
+            {/* Alternador de Prova Paulista vs Conselho vs Itinerário Digital */}
             <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-2xl border border-slate-200 shrink-0">
               <button
                 onClick={() => setActiveAvaliacao('PP')}
@@ -746,6 +810,16 @@ const ClassProfile = ({
               >
                 <BookOpen className="w-3.5 h-3.5" /> Conselho (CC)
               </button>
+              {hasTurmaItinerario && (
+                <button
+                  onClick={() => setActiveAvaliacao('IT')}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 ${
+                    activeAvaliacao === 'IT' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Compass className="w-3.5 h-3.5" /> Itinerário Digital
+                </button>
+              )}
             </div>
           </div>
 
@@ -789,15 +863,15 @@ const ClassProfile = ({
                 <Bar
                   name="Média da Turma (Completa)"
                   dataKey="turmaMedia"
-                  fill={activeAvaliacao === 'PP' ? '#0ea5e9' : '#6366f1'}
+                  fill={activeAvaliacao === 'PP' ? '#0ea5e9' : activeAvaliacao === 'IT' ? '#2563eb' : '#6366f1'}
                   radius={[6, 6, 0, 0]}
                   maxBarSize={55}
                 >
                   <LabelList
                     dataKey="turmaMedia"
                     position="top"
-                    style={{ fontSize: 11, fontWeight: 800, fill: activeAvaliacao === 'PP' ? '#0284c7' : '#4f46e5' }}
-                    formatter={(v) => v > 0 ? Number(v).toFixed(activeAvaliacao === 'PP' ? 2 : 1) : '-'}
+                    style={{ fontSize: 11, fontWeight: 800, fill: activeAvaliacao === 'PP' ? '#0284c7' : activeAvaliacao === 'IT' ? '#1d4ed8' : '#4f46e5' }}
+                    formatter={(v) => v > 0 ? Number(v).toFixed(activeAvaliacao === 'CC' ? 1 : 2) : '-'}
                   />
                 </Bar>
                 <Bar
@@ -811,7 +885,7 @@ const ClassProfile = ({
                     dataKey="serieMedia"
                     position="top"
                     style={{ fontSize: 11, fontWeight: 700, fill: '#64748b' }}
-                    formatter={(v) => v > 0 ? Number(v).toFixed(activeAvaliacao === 'PP' ? 2 : 1) : '-'}
+                    formatter={(v) => v > 0 ? Number(v).toFixed(activeAvaliacao === 'CC' ? 1 : 2) : '-'}
                   />
                 </Bar>
                 <Bar
@@ -824,12 +898,61 @@ const ClassProfile = ({
                   <LabelList
                     dataKey="escolaMedia"
                     position="top"
-                    style={{ fontSize: 11, fontWeight: 700, fill: '#64748b' }}
-                    formatter={(v) => v > 0 ? Number(v).toFixed(activeAvaliacao === 'PP' ? 2 : 1) : '-'}
+                    style={{ fontSize: 11, fontWeight: 700, fill: '#475569' }}
+                    formatter={(v) => v > 0 ? Number(v).toFixed(activeAvaliacao === 'CC' ? 1 : 2) : '-'}
                   />
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
+          </div>
+
+          {/* Tabela de Dados das Colunas */}
+          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-slate-50/60 p-1">
+            <table className="w-full text-center text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-[10px] font-black uppercase tracking-wider text-slate-500">
+                  <th className="px-3 py-2 text-left">Métrica</th>
+                  {officialBimestralData.map((d) => (
+                    <th key={d.bimestre} className="px-3 py-2 text-center">{d.bimestre}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white font-bold text-slate-700">
+                <tr>
+                  <td className="px-3 py-2 text-left font-black flex items-center gap-1.5" style={{ color: activeAvaliacao === 'PP' ? '#0284c7' : activeAvaliacao === 'IT' ? '#1d4ed8' : '#4f46e5' }}>
+                    <span className="w-2.5 h-2.5 rounded-sm inline-block shrink-0" style={{ backgroundColor: activeAvaliacao === 'PP' ? '#0ea5e9' : activeAvaliacao === 'IT' ? '#2563eb' : '#6366f1' }} />
+                    Média da Turma
+                  </td>
+                  {officialBimestralData.map((d) => (
+                    <td key={d.bimestre} className="px-3 py-2 font-black" style={{ color: activeAvaliacao === 'PP' ? '#0284c7' : activeAvaliacao === 'IT' ? '#1d4ed8' : '#4f46e5' }}>
+                      {d.turmaMedia > 0 ? Number(d.turmaMedia).toFixed(activeAvaliacao === 'CC' ? 1 : 2) : '-'}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="px-3 py-2 text-left text-slate-600 flex items-center gap-1.5 font-bold">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-slate-400 inline-block shrink-0" />
+                    Média Nível ({serieLabel})
+                  </td>
+                  {officialBimestralData.map((d) => (
+                    <td key={d.bimestre} className="px-3 py-2 text-slate-600">
+                      {d.serieMedia > 0 ? Number(d.serieMedia).toFixed(activeAvaliacao === 'CC' ? 1 : 2) : '-'}
+                    </td>
+                  ))}
+                </tr>
+                <tr>
+                  <td className="px-3 py-2 text-left text-slate-700 flex items-center gap-1.5 font-bold">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-slate-500 inline-block shrink-0" />
+                    Média da Escola
+                  </td>
+                  {officialBimestralData.map((d) => (
+                    <td key={d.bimestre} className="px-3 py-2 text-slate-700">
+                      {d.escolaMedia > 0 ? Number(d.escolaMedia).toFixed(activeAvaliacao === 'CC' ? 1 : 2) : '-'}
+                    </td>
+                  ))}
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </section>
@@ -1143,7 +1266,7 @@ const ClassProfile = ({
                 Raio-X dos Alunos
               </span>
               <span className="text-[10px] font-black uppercase tracking-widest bg-slate-100 text-slate-700 px-3 py-1 rounded-full">
-                {selectedDisc === 'Geral' ? '🌟 Média Geral' : selectedDisc} ({activeAvaliacao})
+                {selectedDisc === 'Geral' ? '🌟 Média Geral' : selectedDisc} ({activeAvaliacao === 'IT' ? 'Itinerário' : activeAvaliacao})
               </span>
             </div>
             <h3 className="text-2xl font-black text-slate-900 tracking-tight mt-1.5">
@@ -1258,7 +1381,7 @@ const ClassProfile = ({
                           <td key={b} className="py-3.5 px-3 text-center">
                             {val !== null && val !== undefined ? (
                               <span className="font-bold text-slate-700">
-                                {Number(val).toFixed(activeAvaliacao === 'PP' ? 2 : 1)}
+                                {Number(val).toFixed(activeAvaliacao === 'CC' ? 1 : 2)}
                               </span>
                             ) : (
                               <span className="text-slate-300">-</span>
@@ -1272,9 +1395,11 @@ const ClassProfile = ({
                         <span className={`inline-block font-black text-xs px-3 py-1 rounded-xl border ${
                           activeAvaliacao === 'PP'
                             ? 'bg-sky-50 text-sky-700 border-sky-200'
-                            : 'bg-purple-50 text-purple-700 border-purple-200'
+                            : activeAvaliacao === 'IT'
+                              ? 'bg-blue-50 text-blue-700 border-blue-200'
+                              : 'bg-purple-50 text-purple-700 border-purple-200'
                         }`}>
-                          {item.score !== null ? Number(item.score).toFixed(activeAvaliacao === 'PP' ? 2 : 1) : '-'}
+                          {item.score !== null ? Number(item.score).toFixed(activeAvaliacao === 'CC' ? 1 : 2) : '-'}
                         </span>
                       </td>
                     </tr>

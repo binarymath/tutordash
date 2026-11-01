@@ -557,4 +557,44 @@ describe('StudentProfile — casos especiais', () => {
     });
     expect(() => render(<StudentProfile {...defaultProps} studentProfile={profile} />)).not.toThrow();
   });
+
+  it('renderiza a tabela de Itinerário Digital abaixo da tabela da Prova Paulista quando a turma possui Itinerário Digital', () => {
+    const profile = makeProfile({
+      turma: '1A',
+      historicoItinerario: [
+        {
+          bimestre: '1º Bimestre',
+          mediaNum: 9.0,
+          notas: { 'ROBÓTICA - 1': '9.0', 'PROGRAMAÇÃO - 1': '8.5' }
+        }
+      ]
+    });
+    render(
+      <StudentProfile
+        {...defaultProps}
+        studentProfile={profile}
+        hasItinerarioUrl={true}
+        itinerarioData={[{ turmaPlanilha: '1A', bimestre: '1º Bimestre' }]}
+      />
+    );
+    expect(screen.getByText(/Itinerário Digital — Evolução por Disciplina e Média Geral/i)).toBeInTheDocument();
+    expect(screen.getByText('ROBÓTICA')).toBeInTheDocument();
+  });
+
+  it('renderiza a tabela de valores das barras abaixo das colunas de barras nos gráficos de Análise por Disciplina', () => {
+    const profile = makeProfile({
+      historicoConceitos: [
+        {
+          bimestre: '1º Bimestre',
+          notas: { 'MATEMÁTICA': '8.0' }
+        }
+      ]
+    });
+    render(<StudentProfile {...defaultProps} studentProfile={profile} />);
+    expect(screen.getAllByText(/Comparativo/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Média Turma/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Média Nível/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Média Escola/i).length).toBeGreaterThan(0);
+  });
 });
+
