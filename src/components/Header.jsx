@@ -11,12 +11,20 @@ import PromptModal from './PromptModal';
 const Header = ({
   selectedStudent, studentProfile, prevStudent, nextStudent,
   setSelectedStudent, isSyncing, onRefresh, config,
-  activeProfile, profiles, onChangeProfile, onRenameProfile,
+  activeProfile, profiles, onChangeProfile, onRenameProfile, onCreateProfile,
   onOpenSettings, onOpenLinksModal, showStickyName,
   hasLgpdConsent = true,
   showActions = true
 }) => {
   const [renamingProfile, setRenamingProfile] = useState(null);
+  const [isCreatingProfile, setIsCreatingProfile] = useState(false);
+
+  const profileKeys = Object.keys(profiles || {});
+  // Quando há períodos customizados e o perfil "Principal" não é o ativo,
+  // substitui "Principal" por "+ Novo Período" para manter a navegação limpa.
+  const visibleProfiles = profileKeys.filter(
+    nome => nome !== 'Principal' || activeProfile === 'Principal' || profileKeys.length === 1
+  );
 
   return (
     <header className="bg-white/90 backdrop-blur-md border-b border-slate-200/80 sticky top-0 z-30 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
@@ -32,10 +40,10 @@ const Header = ({
               <h1 className="text-xl font-black tracking-tight text-slate-900 hidden sm:block">TutorDash</h1>
             </div>
 
-            {/* Seletor de Períodos / Ambientes Isolados (quando há mais de um período) */}
-            {hasLgpdConsent && profiles && Object.keys(profiles).length > 1 && (
+            {/* Seletor de Períodos / Ambientes Isolados */}
+            {hasLgpdConsent && profiles && (visibleProfiles.length > 0 || profileKeys.length > 0) && (
               <div className="flex items-center bg-slate-100 p-1 rounded-2xl gap-1 border border-slate-200/80 shadow-2xs ml-1 sm:ml-2">
-                {Object.keys(profiles).map(nome => {
+                {visibleProfiles.map(nome => {
                   const isActive = activeProfile === nome;
                   return (
                     <div key={nome} className="flex items-center group relative">
@@ -68,6 +76,17 @@ const Header = ({
                     </div>
                   );
                 })}
+
+                <button
+                  type="button"
+                  onClick={() => setIsCreatingProfile(true)}
+                  className="px-2.5 py-1 rounded-xl text-xs font-bold text-blue-600 hover:text-blue-700 hover:bg-white/80 transition-all duration-150 flex items-center gap-1 cursor-pointer"
+                  title="Novo Período"
+                  aria-label="+ Novo Período"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Novo Período</span>
+                </button>
               </div>
             )}
           </div>
@@ -180,6 +199,34 @@ const Header = ({
         }
       }}
       onClose={() => setRenamingProfile(null)}
+    />
+
+    {/* Modal para Criar Novo Período */}
+    <PromptModal
+      isOpen={isCreatingProfile}
+      title="Novo Período"
+      label="Nome do Período"
+      initialValue=""
+      placeholder="Ex: Ensino Fundamental, Noturno..."
+      validator={(val) => {
+        if (!val || !val.trim()) {
+          return 'O nome do período não pode ser vazio.';
+        }
+        if (profiles && profiles[val.trim()]) {
+          return `Já existe um período com o nome "${val.trim()}".`;
+        }
+        return null;
+      }}
+      onConfirm={(novoNome) => {
+        const trimmed = novoNome.trim();
+        if (onCreateProfile) {
+          onCreateProfile(trimmed);
+        } else if (onChangeProfile) {
+          onChangeProfile(trimmed);
+        }
+        setIsCreatingProfile(false);
+      }}
+      onClose={() => setIsCreatingProfile(false)}
     />
   </header>
   );

@@ -213,4 +213,58 @@ describe('ClassProfile Component — Storytelling Dashboard', () => {
     fireEvent.change(selectDisc, { target: { value: 'MATEMÁTICA' } });
     expect(selectDisc.value).toBe('MATEMÁTICA');
   });
+
+  it('exibe o botão Itinerário Digital e atualiza o seletor de matérias analisadas quando configurado', () => {
+    const mockStudentsWithItinerario = [
+      {
+        ...mockStudents[0],
+        itinerarioMedia: '8.5',
+        historicoItinerario: [
+          {
+            bimestre: '1º Bimestre',
+            mediaNum: 8.5,
+            notas: { 'ROBÓTICA - 1': '8.5', 'PROGRAMAÇÃO - 1': '9.0' }
+          }
+        ]
+      }
+    ];
+
+    const mockItinerario = [
+      {
+        turmaPlanilha: '6A',
+        bimestre: '1º Bimestre',
+        normalizedName: 'ANA SILVA',
+        notas: { 'ROBÓTICA - 1': '8.5', 'PROGRAMAÇÃO - 1': '9.0' }
+      }
+    ];
+
+    render(
+      <ClassProfile
+        selectedTurma="6A"
+        setSelectedTurma={vi.fn()}
+        allStudents={mockStudentsWithItinerario}
+        conceitoData={mockConceitoData}
+        provaData={mockProvaData}
+        itinerarioData={mockItinerario}
+        hasItinerarioUrl={true}
+      />
+    );
+
+    // Botão Itinerário Digital deve estar visível
+    const btnIT = screen.getByRole('button', { name: /Itinerário Digital/i });
+    expect(btnIT).toBeInTheDocument();
+
+    // Clica no botão Itinerário Digital
+    fireEvent.click(btnIT);
+
+    // Seletor de matérias analisadas deve conter as disciplinas do itinerário
+    const selectDisc = screen.getByLabelText(/Selecionar Matéria Analisada/i);
+    expect(selectDisc).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /ROBÓTICA/i })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /PROGRAMAÇÃO/i })).toBeInTheDocument();
+
+    // Seleciona uma matéria do itinerário
+    fireEvent.change(selectDisc, { target: { value: 'ROBÓTICA' } });
+    expect(selectDisc.value).toBe('ROBÓTICA');
+  });
 });
