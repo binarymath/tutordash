@@ -13,7 +13,7 @@ import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis,
   CartesianGrid, Tooltip as RechartsTooltip, Legend, LabelList
 } from 'recharts';
-import { parseGrade, toScale10, formatTurma, formatDisciplina, getSerieFromTurma, isStudentActive, findMatchingDisciplina, formatTurmaDisplay, matchesBimestre } from '../utils/helpers';
+import { parseGrade, toScale10, formatTurma, formatDisciplina, getSerieFromTurma, isStudentActive, findMatchingDisciplina, formatTurmaDisplay, matchesBimestre, getBimestreNum } from '../utils/helpers';
 import SpeedometerGauge from './SpeedometerGauge';
 import DisciplinaTableSection from './DisciplinaTableSection';
 
@@ -134,18 +134,24 @@ const ClassProfile = ({
       '1º Bimestre': total,
       '2º Bimestre': total,
       '3º Bimestre': total,
-      '4º Bimestre': total
+      '4º Bimestre': total,
+      '5º Conceito': total
     });
   }, [selectedTurma, studentsInTurma.length]);
 
-  // Bimestres disponíveis ordenados (ex: ['1º Bimestre', '2º Bimestre', ...])
+  // Bimestres disponíveis ordenados (ex: ['1º Bimestre', '2º Bimestre', ..., '5º Conceito'])
   const bimestresDisponiveis = useMemo(() => {
     const setBim = new Set([
       ...conceitoData.map(c => c.bimestre),
       ...provaData.map(p => p.bimestre),
       ...(itinerarioData || []).map(it => it.bimestre)
     ]);
-    return Array.from(setBim).filter(Boolean).sort();
+    return Array.from(setBim).filter(Boolean).sort((a, b) => {
+      const nA = getBimestreNum(a);
+      const nB = getBimestreNum(b);
+      if (nA !== nB) return nA - nB;
+      return String(a).localeCompare(String(b), 'pt-BR');
+    });
   }, [conceitoData, provaData, itinerarioData]);
 
   // Mapa rápido de nome normalizado -> turma

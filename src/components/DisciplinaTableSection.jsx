@@ -85,8 +85,8 @@ const DisciplinaTableSection = ({
   // Agrupa as linhas filtradas por Bimestre (separando por tabela)
   const groupedByBimestre = useMemo(() => {
     const groups = {};
-    // Ordem esperada dos bimestres
-    const standardOrder = ['1º Bimestre', '2º Bimestre', '3º Bimestre', '4º Bimestre'];
+    // Ordem esperada dos períodos (4 bimestres + 5º Conceito)
+    const standardOrder = ['1º Bimestre', '2º Bimestre', '3º Bimestre', '4º Bimestre', '5º Conceito'];
 
     filteredRows.forEach(row => {
       const bim = row.bimestre || 'Outros';

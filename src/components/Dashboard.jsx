@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────
 // components/Dashboard.jsx — Vista principal de tutores/turmas
-// Design Clean, Minimalista e Executivo • Acompanhamento 3º Bimestre
+// Design Clean, Minimalista e Executivo • Adaptativo ao Ciclo Letivo
 // ─────────────────────────────────────────────────────────────
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import {
@@ -8,9 +8,14 @@ import {
   Users, GraduationCap, Filter, FileSpreadsheet,
   AlertTriangle, Sparkles, ChevronRight, BookOpen,
   TrendingUp, TrendingDown, Minus, Calendar, CheckCircle2,
-  Clock, Compass, Info, ChevronDown, ClipboardList
+  Clock, Compass, Info, ChevronDown, ClipboardList, MessageSquare, Settings
 } from 'lucide-react';
-import { checkIsTutor, parseGrade, toScale10, formatTurma, formatDisciplina, isNonSubjectHeader, checkIsMissing, isStudentActive, validateMapaoCoverage, getMapaoCoverageDetails, formatTurmaDisplay } from '../utils/helpers';
+import {
+  checkIsTutor, parseGrade, toScale10, formatTurma, formatDisciplina,
+  isNonSubjectHeader, checkIsMissing, isStudentActive, validateMapaoCoverage,
+  getMapaoCoverageDetails, formatTurmaDisplay, matchesBimestre,
+  detectAcademicCycle, formatPeriodLongLabel, formatPeriodShortLabel, getBimestreNum
+} from '../utils/helpers';
 import { getXLSX } from '../services/api';
 import RankingPanel from './RankingPanel';
 import MapaoAuditModal from './MapaoAuditModal';
@@ -80,18 +85,7 @@ const renderScoreBadge = (scoreStr, isCurrentBim = false, isProminent = false) =
   );
 };
 
-// ── Utilitários de Inteligência Bimestral ───────────────────────
-const matchesBimestre = (bimName, selectedBim) => {
-  if (!bimName) return false;
-  const raw = String(bimName).toLowerCase();
-  if (selectedBim === '1') return raw.includes('1º') || raw.includes('1o') || raw.includes('1 bim') || raw.includes('1bim') || raw.includes('primeiro');
-  if (selectedBim === '2') return raw.includes('2º') || raw.includes('2o') || raw.includes('2 bim') || raw.includes('2bim') || raw.includes('segundo');
-  if (selectedBim === '3') return raw.includes('3º') || raw.includes('3o') || raw.includes('3 bim') || raw.includes('3bim') || raw.includes('terceiro');
-  if (selectedBim === '4') return raw.includes('4º') || raw.includes('4o') || raw.includes('4 bim') || raw.includes('4bim') || raw.includes('quarto');
-  if (selectedBim === 'geral') return true;
-  return false;
-};
-
+// ── Utilitários de Inteligência Bimestral (1º–4º Bi + 5º Conceito) ──────
 const hasValidTypedGrade = (raw) => {
   if (raw === undefined || raw === null) return false;
   const str = String(raw).trim();
@@ -120,14 +114,21 @@ const extractBimestreGrade = (student, targetBimNum) => {
   return validNotas.reduce((s, n) => s + n, 0) / validNotas.length;
 };
 
-const extractMediaGeral = (student) => {
-  const b1 = extractBimestreGrade(student, 1);
-  const b2 = extractBimestreGrade(student, 2);
-  const b3 = extractBimestreGrade(student, 3);
-  const validBims = [b1, b2, b3].filter(v => v !== null && !isNaN(v) && v > 0);
-  if (validBims.length > 0) {
-    return validBims.reduce((acc, v) => acc + v, 0) / validBims.length;
+// Padrão SED (Opção A): Média Geral calcula a média dos bimestres regulares lançados (1º ao 4º).
+// O 5º Conceito atua como fechamento final independente (fallback apenas se não houver 1º–4º).
+const extractMediaGeral = (student, gradesByPeriod = null) => {
+  const b1 = gradesByPeriod ? gradesByPeriod[1] : extractBimestreGrade(student, 1);
+  const b2 = gradesByPeriod ? gradesByPeriod[2] : extractBimestreGrade(student, 2);
+  const b3 = gradesByPeriod ? gradesByPeriod[3] : extractBimestreGrade(student, 3);
+  const b4 = gradesByPeriod ? gradesByPeriod[4] : extractBimestreGrade(student, 4);
+  const c5 = gradesByPeriod ? gradesByPeriod[5] : extractBimestreGrade(student, 5);
+
+  const regularBims = [b1, b2, b3, b4].filter(v => v !== null && !isNaN(v) && v > 0);
+  if (regularBims.length > 0) {
+    return regularBims.reduce((acc, v) => acc + v, 0) / regularBims.length;
   }
+  if (c5 !== null && !isNaN(c5) && c5 > 0) return c5;
+
   if (student.consilhoBimestral && student.consilhoBimestral !== 'S/D' && student.consilhoBimestral !== '-') {
     const parsed = parseFloat(String(student.consilhoBimestral).replace(',', '.'));
     if (!isNaN(parsed) && parsed > 0) return parsed;
@@ -135,34 +136,69 @@ const extractMediaGeral = (student) => {
   return null;
 };
 
-const calculateTrend = (b1, b2, b3) => {
-  if (b3 !== null && b2 !== null) {
-    const diff = b3 - b2;
+const calculateTrend = (gradesByPeriod) => {
+  const validSeq = [1, 2, 3, 4, 5]
+    .map(b => gradesByPeriod?.[b])
+    .filter(v => v !== null && v !== undefined && !isNaN(v) && v > 0);
+
+  if (validSeq.length >= 2) {
+    const diff = validSeq[validSeq.length - 1] - validSeq[validSeq.length - 2];
     if (diff >= 0.25) return { icon: <TrendingUp className="w-3.5 h-3.5 text-blue-600 inline" />, text: '↗️', label: 'Evoluindo', style: 'text-blue-700 bg-blue-50 border-blue-200/70' };
     if (diff <= -0.25) return { icon: <TrendingDown className="w-3.5 h-3.5 text-rose-600 inline" />, text: '↘️', label: 'Em Queda', style: 'text-rose-700 bg-rose-50 border-rose-200/70' };
     return { icon: <Minus className="w-3.5 h-3.5 text-slate-400 inline" />, text: '➡️', label: 'Estável', style: 'text-slate-600 bg-slate-50 border-slate-200' };
   }
-  if (b2 !== null && b1 !== null) {
-    const diff = b2 - b1;
-    if (diff >= 0.25) return { icon: <TrendingUp className="w-3.5 h-3.5 text-blue-600 inline" />, text: '↗️', label: 'Evoluindo', style: 'text-blue-700 bg-blue-50 border-blue-200/70' };
-    if (diff <= -0.25) return { icon: <TrendingDown className="w-3.5 h-3.5 text-rose-600 inline" />, text: '↘️', label: 'Em Queda', style: 'text-rose-700 bg-rose-50 border-rose-200/70' };
+  if (validSeq.length === 1) {
+    return { icon: <Minus className="w-3.5 h-3.5 text-slate-400 inline" />, text: '•', label: 'Base inicial', style: 'text-slate-500 bg-slate-50 border-slate-200/60' };
   }
-  return { icon: <Clock className="w-3 h-3 text-slate-400 inline" />, text: '⏳', label: 'Em lançamento', style: 'text-slate-500 bg-slate-50 border-slate-200/60' };
+  return { icon: <Clock className="w-3 h-3 text-slate-400 inline" />, text: '⏳', label: 'Sem notas', style: 'text-slate-500 bg-slate-50 border-slate-200/60' };
 };
+
+const formatScoreBr = (val) =>
+  val !== null && val !== undefined && !isNaN(val)
+    ? val.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : '-';
 
 const Dashboard = ({
   allStudents = [], sortedData = [], filterMode, setFilterMode,
   selectedValue, setSelectedValue, optionsList = [], stats = {},
   searchTerm, setSearchTerm, setSelectedStudent, setSelectedTurma, sortConfig, handleSort,
   showOnlyActive, setShowOnlyActive, rankingStudents, filterLabel, onOpenLowGradesReport,
-  onOpenTraceability, conceitoData = [], itinerarioData = [], hasItinerarioUrl = false
+  onOpenTraceability, conceitoData = [], provaData = [], itinerarioData = [],
+  hasConceitoUrl = false, hasProvaUrl = false, hasItinerarioUrl = false, onOpenSettings
 }) => {
-  const [selectedBimestre, setSelectedBimestre] = useState('3');
+  // ── Detecção Dinâmica do Ciclo Letivo (Início do Ano → 1º..4º Bi → 5º Conceito) ──
+  const academicCycle = useMemo(
+    () => detectAcademicCycle({ allStudents, conceitoData, provaData, itinerarioData }),
+    [allStudents, conceitoData, provaData, itinerarioData]
+  );
+
+  const isInicioAno = academicCycle.mode === 'inicio_ano';
+  const availableBimestres = academicCycle.availableBimestres;
+  const latestBimestre = academicCycle.latestBimestre;
+
+  const [userSelectedBimestre, setUserSelectedBimestre] = useState(null);
   const [showRanking, setShowRanking] = useState(false);
   const [showMapaoAuditModal, setShowMapaoAuditModal] = useState(false);
-  
+
+  const validPeriodOptions = useMemo(() => {
+    if (isInicioAno) return [];
+    return [...availableBimestres.map(String), 'geral'];
+  }, [isInicioAno, availableBimestres]);
+
+  const selectedBimestre = useMemo(() => {
+    if (isInicioAno) return 'inicio_ano';
+    if (userSelectedBimestre && validPeriodOptions.includes(userSelectedBimestre)) {
+      return userSelectedBimestre;
+    }
+    return String(latestBimestre);
+  }, [isInicioAno, userSelectedBimestre, validPeriodOptions, latestBimestre]);
+
+  const setSelectedBimestre = useCallback((val) => {
+    setUserSelectedBimestre(val);
+  }, []);
+
   // Modos de Visão das Notas:
-  // - isMediasOnly: Somente as médias gerais consolidadas (Conselho de Classe, Prova Paulista e Itinerário)
+  // - isMediasOnly: Médias consolidadas (Conselho de Classe, Prova Paulista e Itinerário; em Média Geral inclui linha do tempo bimestral)
   // - showProvaPaulista: Todas as disciplinas da Prova Paulista + Média da Prova Paulista
   // - showConselhoClasse: Todas as disciplinas do Conselho de Classe + Média do Conselho de Classe
   // - showItinerario: Componentes do Itinerário Formativo + Média do Itinerário Formativo
@@ -186,25 +222,33 @@ const Dashboard = ({
     return result;
   }, [sortedData]);
 
-  // ── Enriquecimento Pedagógico dos Alunos ───────────────────────
+  // ── Enriquecimento Pedagógico dos Alunos (1º..4º Bi + 5º Conceito) ──
   const enrichedStudents = useMemo(() => {
     return uniqueStudents.map(student => {
       const b1 = extractBimestreGrade(student, 1);
       const b2 = extractBimestreGrade(student, 2);
       const b3 = extractBimestreGrade(student, 3);
-      const mediaGeralVal = extractMediaGeral(student);
-      const trend = calculateTrend(b1, b2, b3);
+      const b4 = extractBimestreGrade(student, 4);
+      const c5 = extractBimestreGrade(student, 5);
+      const gradesByPeriod = { 1: b1, 2: b2, 3: b3, 4: b4, 5: c5 };
+      const mediaGeralVal = extractMediaGeral(student, gradesByPeriod);
+      const trend = calculateTrend(gradesByPeriod);
 
       return {
         ...student,
         b1Val: b1,
         b2Val: b2,
         b3Val: b3,
+        b4Val: b4,
+        c5Val: c5,
+        gradesByPeriod,
         mediaGeralVal,
-        b1Str: b1 !== null ? b1.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-',
-        b2Str: b2 !== null ? b2.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-',
-        b3Str: b3 !== null ? b3.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '-',
-        mediaGeralStr: mediaGeralVal !== null ? mediaGeralVal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : (student.consilhoBimestral || '-'),
+        b1Str: formatScoreBr(b1),
+        b2Str: formatScoreBr(b2),
+        b3Str: formatScoreBr(b3),
+        b4Str: formatScoreBr(b4),
+        c5Str: formatScoreBr(c5),
+        mediaGeralStr: mediaGeralVal !== null ? formatScoreBr(mediaGeralVal) : (student.consilhoBimestral && student.consilhoBimestral !== 'S/D' ? student.consilhoBimestral : '-'),
         trend,
       };
     });
@@ -456,12 +500,18 @@ const Dashboard = ({
     return n > 0 ? n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : String(val);
   }, [selectedBimestre]);
 
-  const getCCMedia = useCallback((student) => {
-    if (selectedBimestre === '1') return student.b1Str;
-    if (selectedBimestre === '2') return student.b2Str;
-    if (selectedBimestre === '3') return student.b3Str;
+  const getCCMediaForPeriod = useCallback((student, periodKey) => {
+    if (periodKey === '1') return student.b1Str;
+    if (periodKey === '2') return student.b2Str;
+    if (periodKey === '3') return student.b3Str;
+    if (periodKey === '4') return student.b4Str;
+    if (periodKey === '5') return student.c5Str;
     return student.mediaGeralStr;
-  }, [selectedBimestre]);
+  }, []);
+
+  const getCCMedia = useCallback((student) => {
+    return getCCMediaForPeriod(student, selectedBimestre);
+  }, [getCCMediaForPeriod, selectedBimestre]);
 
   // A coluna de frequência é a última coluna com dados da planilha do conselho de classe (mapão)
   const getStudentCCFrequencia = useCallback((student) => {
@@ -547,6 +597,10 @@ const Dashboard = ({
       if (key === 'cc_media') {
         valA = parseGrade(getCCMedia(a));
         valB = parseGrade(getCCMedia(b));
+      } else if (key.startsWith('cc_period_')) {
+        const pKey = key.replace('cc_period_', '');
+        valA = parseGrade(getCCMediaForPeriod(a, pKey));
+        valB = parseGrade(getCCMediaForPeriod(b, pKey));
       } else if (key === 'pp_media') {
         valA = parseGrade(getPPMedia(a));
         valB = parseGrade(getPPMedia(b));
@@ -571,12 +625,25 @@ const Dashboard = ({
       }
       return direction === 'asc' ? valA - valB : valB - valA;
     });
-  }, [enrichedStudents, discSort, getCCMedia, getPPMedia, getItinerarioMedia, getStudentCCFrequencia, getStudentCCSubject, getStudentPPSubject, getStudentItinerarioSubject]);
+  }, [enrichedStudents, discSort, getCCMedia, getCCMediaForPeriod, getPPMedia, getItinerarioMedia, getStudentCCFrequencia, getStudentCCSubject, getStudentPPSubject, getStudentItinerarioSubject]);
 
-  // ── Diagnóstico Contextual Limpo e Dinâmico por Bimestre ──────
+  // ── Diagnóstico Contextual Limpo e Dinâmico por Fase do Ano Letivo ──────
   const pedagogicalStats = useMemo(() => {
     const list = enrichedStudents;
     const total = list.length;
+    const periodNum = getBimestreNum(selectedBimestre);
+    const isLatestPeriod = !isInicioAno && selectedBimestre !== 'geral' && periodNum === latestBimestre;
+    const isQuintoConceito = selectedBimestre === '5';
+    const shortLabel = formatPeriodShortLabel(selectedBimestre);
+    const longLabel = formatPeriodLongLabel(selectedBimestre);
+
+    const hasMapaoNoPeriodo = selectedBimestre === 'geral'
+      ? academicCycle.hasConceito
+      : academicCycle.bimestresComConceito.includes(periodNum);
+    const hasProvaNoPeriodo = selectedBimestre === 'geral'
+      ? academicCycle.hasProva
+      : academicCycle.bimestresComProva.includes(periodNum);
+
     if (total === 0) {
       return {
         total: 0,
@@ -584,21 +651,28 @@ const Dashboard = ({
         consolidados: 0,
         emApoio: 0,
         emRisco: 0,
+        totalNotasEmRisco: 0,
         evoluindo: 0,
         emLancamento: 0,
         semTutor: 0,
         turmasCount: 0,
+        turmasComNotasCount: 0,
+        tutoresAtivosCount: 0,
+        totalAnotacoes: 0,
+        alunosComAnotacao: 0,
+        hasMapaoNoPeriodo,
+        hasProvaNoPeriodo,
         ccMedia: '-',
         ppMedia: '-',
-        card1Badge: selectedBimestre === 'geral' ? 'Matriculados' : selectedBimestre === '3' ? '3º Bi (Atual)' : `${selectedBimestre}º Bimestre`,
+        card1Badge: isInicioAno ? 'Ativos' : (isLatestPeriod ? (isQuintoConceito ? '5º Conc. (Final)' : `${shortLabel} (Atual)`) : longLabel),
         card1Subtitle: 'Sem alunos matriculados',
-        card2Badge: selectedBimestre === 'geral' ? 'Grupos' : `${selectedBimestre}º Bi`,
+        card2Badge: isInicioAno ? 'Cadastradas' : shortLabel,
         card2Subtitle: 'Classes organizadas no sistema',
-        cardCCBadge: selectedBimestre === 'geral' ? 'Geral' : `${selectedBimestre}º Bi`,
+        cardCCBadge: shortLabel,
         cardCCSubtitle: 'Sem notas disponíveis',
-        card3Badge: null,
+        card3Badge: shortLabel,
         card3Subtitle: 'Média diagnóstica do grupo',
-        card4Badge: selectedBimestre === 'geral' ? 'Conselho' : selectedBimestre === '3' ? '3º Bi (Parcial)' : `${selectedBimestre}º Bi`,
+        card4Badge: selectedBimestre === 'geral' ? 'Conselho' : shortLabel,
         card4Subtitle: 'Médias consolidadas abaixo de 5,0',
       };
     }
@@ -617,11 +691,24 @@ const Dashboard = ({
     let ppQtd = 0;
     let geralPPSoma = 0;
     let geralPPQtd = 0;
+    let totalAnotacoes = 0;
+    let alunosComAnotacao = 0;
     const turmasNoPeriodo = new Set();
+    const turmasComNotasNoPeriodo = new Set();
+    const tutoresSet = new Set();
 
     list.forEach(s => {
-      if (s.tutor === 'Sem Tutor') semTutor++;
+      if (s.tutor === 'Sem Tutor' || !s.tutor) {
+        semTutor++;
+      } else {
+        tutoresSet.add(s.tutor);
+      }
       if (s.trend?.text === '↗️') evoluindo++;
+      if (s.turma) turmasNoPeriodo.add(s.turma);
+
+      const nCount = s.noteCount || 0;
+      totalAnotacoes += nCount;
+      if (nCount > 0) alunosComAnotacao++;
 
       // Prova Paulista Geral (acumulada da escola)
       const generalPP = parseFloat(String(s.provaPaulista).replace(',', '.'));
@@ -630,17 +717,10 @@ const Dashboard = ({
         geralPPQtd++;
       }
 
-      // Prova Paulista específica por bimestre se disponível
-      if (selectedBimestre !== 'geral') {
-        const targetNum = parseInt(selectedBimestre, 10);
+      // Prova Paulista específica por período (1º..4º Bi / 5º Conceito)
+      if (!isInicioAno && selectedBimestre !== 'geral') {
         const histProvas = s.historicoProvas || [];
-        const provaItem = histProvas.find(p => {
-          const raw = String(p.bimestre || '').toLowerCase();
-          if (targetNum === 1) return raw.includes('1º') || raw.includes('1o') || raw.includes('1 bim') || raw.includes('1bim') || raw.includes('primeiro');
-          if (targetNum === 2) return raw.includes('2º') || raw.includes('2o') || raw.includes('2 bim') || raw.includes('2bim') || raw.includes('segundo');
-          if (targetNum === 3) return raw.includes('3º') || raw.includes('3o') || raw.includes('3 bim') || raw.includes('3bim') || raw.includes('terceiro');
-          return false;
-        });
+        const provaItem = histProvas.find(p => matchesBimestre(p.bimestre, selectedBimestre));
         if (provaItem && provaItem.resultado && provaItem.resultado !== 'S/D' && provaItem.resultado !== 'S/N' && provaItem.resultado !== '-') {
           const scaled = toScale10(provaItem.resultado);
           const num = scaled !== null ? scaled : parseFloat(String(provaItem.resultado).replace(',', '.'));
@@ -651,71 +731,66 @@ const Dashboard = ({
         }
       }
 
-      // Nota do período selecionado
+      // Nota do Conselho de Classe no período selecionado
       let grade = null;
-      if (selectedBimestre === '1') {
-        grade = s.b1Val;
-      } else if (selectedBimestre === '2') {
-        grade = s.b2Val;
-      } else if (selectedBimestre === '3') {
-        grade = s.b3Val;
-      } else {
-        grade = s.mediaGeralVal;
+      if (!isInicioAno) {
+        if (selectedBimestre === 'geral') {
+          grade = s.mediaGeralVal;
+        } else if (periodNum >= 1 && periodNum <= 5) {
+          grade = s.gradesByPeriod?.[periodNum] ?? null;
+        }
       }
-
-      if (s.turma) turmasNoPeriodo.add(s.turma);
 
       if (grade !== null) {
         totalAvaliados++;
+        if (s.turma) turmasComNotasNoPeriodo.add(s.turma);
         if (!isNaN(grade) && grade > 0) {
           ccSoma += grade;
           ccQtd++;
         }
         if (grade >= 7.0) consolidados++;
         else if (grade >= 5.0) emApoio++;
-      } else {
-        if (selectedBimestre === '3') {
-          emLancamento++;
-        }
+      } else if (!isInicioAno && selectedBimestre !== 'geral' && hasMapaoNoPeriodo) {
+        emLancamento++;
       }
 
       // ── Análise Alinhada ao Conselho de Classe (Notas < 5,0) ────
-      let alunoEmRiscoCC = false;
-      let qtdNotasRiscoCC = 0;
+      if (!isInicioAno) {
+        let alunoEmRiscoCC = false;
+        let qtdNotasRiscoCC = 0;
 
-      if (selectedBimestre !== 'geral') {
-        const hist = s.historicoConceitos || [];
-        const bimObj = hist.find(b => matchesBimestre(b.bimestre, selectedBimestre));
-        if (bimObj && bimObj.notas) {
-          Object.entries(bimObj.notas).forEach(([k, rawVal]) => {
-            if (isNonSubjectHeader(k)) return;
-            if (checkIsMissing(rawVal)) return;
-            const n = parseGrade(rawVal);
-            if (!isNaN(n) && n > 0 && n < 5.0) {
-              alunoEmRiscoCC = true;
-              qtdNotasRiscoCC++;
-            }
-          });
+        if (selectedBimestre !== 'geral') {
+          const hist = s.historicoConceitos || [];
+          const bimObj = hist.find(b => matchesBimestre(b.bimestre, selectedBimestre));
+          if (bimObj && bimObj.notas) {
+            Object.entries(bimObj.notas).forEach(([k, rawVal]) => {
+              if (isNonSubjectHeader(k)) return;
+              if (checkIsMissing(rawVal)) return;
+              const n = parseGrade(rawVal);
+              if (!isNaN(n) && n > 0 && n < 5.0) {
+                alunoEmRiscoCC = true;
+                qtdNotasRiscoCC++;
+              }
+            });
+          }
+          if (!alunoEmRiscoCC && grade !== null && grade > 0 && grade < 5.0) {
+            alunoEmRiscoCC = true;
+            qtdNotasRiscoCC = 1;
+          }
+        } else {
+          if (grade !== null && grade > 0 && grade < 5.0) {
+            alunoEmRiscoCC = true;
+            qtdNotasRiscoCC = 1;
+          } else if (grade === null && !isNaN(generalPP) && generalPP < 5.0) {
+            alunoEmRiscoCC = true;
+            qtdNotasRiscoCC = 1;
+          }
         }
-        // Fallback: se a média geral do bimestre for < 5.0
-        if (!alunoEmRiscoCC && grade !== null && grade > 0 && grade < 5.0) {
-          alunoEmRiscoCC = true;
-          qtdNotasRiscoCC = 1;
-        }
-      } else {
-        // Média Geral
-        if (grade !== null && grade > 0 && grade < 5.0) {
-          alunoEmRiscoCC = true;
-          qtdNotasRiscoCC = 1;
-        } else if (grade === null && !isNaN(generalPP) && generalPP < 5.0) {
-          alunoEmRiscoCC = true;
-          qtdNotasRiscoCC = 1;
-        }
-      }
 
-      if (alunoEmRiscoCC) {
-        emRisco++;
-        totalNotasEmRisco += qtdNotasRiscoCC;
+        if (alunoEmRiscoCC) {
+          emRisco++;
+          totalNotasEmRisco += qtdNotasRiscoCC;
+        }
       }
     });
 
@@ -723,76 +798,105 @@ const Dashboard = ({
     let ccMediaCalc = '-';
     if (ccQtd > 0) {
       ccMediaCalc = (ccSoma / ccQtd).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    } else if (total > 0 && stats.performanceStats?.ccAvg && stats.performanceStats.ccAvg !== 'S/D') {
+    } else if (selectedBimestre === 'geral' && total > 0 && stats.performanceStats?.ccAvg && stats.performanceStats.ccAvg !== 'S/D') {
       ccMediaCalc = stats.performanceStats.ccAvg;
     }
 
-    // Média de Prova Paulista (específica do bimestre se houver, ou geral diagnóstica)
+    // Média de Prova Paulista (específica do período ou geral)
     let ppMediaCalc = '-';
     if (ppQtd > 0) {
       ppMediaCalc = (ppSoma / ppQtd).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    } else if (geralPPQtd > 0) {
+    } else if (selectedBimestre === 'geral' && geralPPQtd > 0) {
       ppMediaCalc = (geralPPSoma / geralPPQtd).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
     const turmasCount = turmasNoPeriodo.size > 0 ? turmasNoPeriodo.size : (stats.totalGroups || 1);
+    const turmasComNotasCount = turmasComNotasNoPeriodo.size;
+    const tutoresAtivosCount = tutoresSet.size;
 
     // Textos e Badges dinâmicos para cada Card
-    let card1Badge = 'Matriculados';
+    let card1Badge = 'Ativos';
     let card1Subtitle = semTutor > 0 ? `${semTutor} sem tutor designado` : '100% sob tutoria ativa';
-    let card2Badge = 'Grupos';
-    let card2Subtitle = 'Classes organizadas no sistema';
-    let cardCCBadge = selectedBimestre === 'geral' ? 'Geral' : `${selectedBimestre}º Bi`;
+    let card2Badge = 'Cadastradas';
+    let card2Subtitle = `${turmasCount} ${turmasCount === 1 ? 'turma ativa' : 'turmas ativas'} no sistema`;
+    let cardCCBadge = shortLabel;
     let cardCCSubtitle = 'Média consolidada do Conselho';
-    let card3Badge = null;
-    let card3Subtitle = total === 0 ? 'Sem avaliações disponíveis' : 'Média diagnóstica geral da escola';
+    let card3Badge = shortLabel;
+    let card3Subtitle = 'Média diagnóstica do grupo';
     let card4Badge = 'Conselho';
     let card4Subtitle = 'Médias consolidadas abaixo de 5,0';
 
-    if (selectedBimestre === '1') {
-      card1Badge = '1º Bimestre';
-      card1Subtitle = totalAvaliados > 0 ? `${totalAvaliados} avaliados no 1º Bimestre` : (semTutor > 0 ? `${semTutor} sem tutor designado` : '100% sob tutoria ativa');
-      card2Badge = '1º Bi';
-      card2Subtitle = turmasNoPeriodo.size > 0 ? `${turmasNoPeriodo.size} classes com registros no 1º Bi` : 'Classes com registros no 1º Bi';
-      cardCCBadge = '1º Bi';
-      cardCCSubtitle = ccQtd > 0 ? 'Média Conselho (1º Bi)' : 'Notas do 1º Bimestre';
-      card3Badge = '1º Bi';
-      card3Subtitle = ppQtd > 0 ? 'Média Prova Paulista (1º Bi)' : (total === 0 ? 'Sem avaliações disponíveis' : 'Média diagnóstica (1º Bi)');
-      card4Badge = '1º Bi';
-      card4Subtitle = emRisco > 0 ? `${emRisco} aluno${emRisco > 1 ? 's' : ''} < 5,0 no 1º Bi` : 'Nenhum aluno < 5,0 no 1º Bi';
-    } else if (selectedBimestre === '2') {
-      card1Badge = '2º Bimestre';
-      card1Subtitle = totalAvaliados > 0 ? `${totalAvaliados} avaliados no 2º Bimestre` : (semTutor > 0 ? `${semTutor} sem tutor designado` : '100% sob tutoria ativa');
-      card2Badge = '2º Bi';
-      card2Subtitle = turmasNoPeriodo.size > 0 ? `${turmasNoPeriodo.size} classes com registros no 2º Bi` : 'Classes com registros no 2º Bi';
-      cardCCBadge = '2º Bi';
-      cardCCSubtitle = ccQtd > 0 ? 'Média Conselho (2º Bi)' : 'Notas do 2º Bimestre';
-      card3Badge = '2º Bi';
-      card3Subtitle = ppQtd > 0 ? 'Média Prova Paulista (2º Bi)' : (total === 0 ? 'Sem avaliações disponíveis' : 'Média diagnóstica (2º Bi)');
-      card4Badge = '2º Bi';
-      card4Subtitle = emRisco > 0 ? `${emRisco} aluno${emRisco > 1 ? 's' : ''} < 5,0 no 2º Bi` : 'Nenhum aluno < 5,0 no 2º Bi';
-    } else if (selectedBimestre === '3') {
-      card1Badge = '3º Bi (Atual)';
-      card1Subtitle = totalAvaliados > 0 
-        ? `${totalAvaliados} avaliado • ${emLancamento} a lançar` 
-        : `${emLancamento} com notas a lançar`;
-      card2Badge = '3º Bi';
-      card2Subtitle = turmasNoPeriodo.size > 0 ? `${turmasNoPeriodo.size} turma${turmasNoPeriodo.size > 1 ? 's' : ''} com notas lançadas` : 'Classes com notas em lançamento';
-      cardCCBadge = '3º Bi';
-      cardCCSubtitle = ccQtd > 0 ? 'Média Conselho (3º Bi)' : 'Notas em lançamento';
-      card3Badge = '3º Bi';
-      card3Subtitle = ppQtd > 0 ? 'Média Prova Paulista (3º Bi)' : (total === 0 ? 'Sem avaliações disponíveis' : 'Média diagnóstica do grupo');
-      card4Badge = '3º Bi (Parcial)';
-      card4Subtitle = (totalAvaliados > 0 || emRisco > 0)
-        ? (emRisco > 0 
-            ? (totalNotasEmRisco > emRisco 
-                ? `${totalNotasEmRisco} notas < 5,0 (${emRisco} aluno${emRisco > 1 ? 's' : ''})` 
-                : `${emRisco} nota${emRisco > 1 ? 's' : ''} < 5,0 no 3º Bi`)
-            : 'Nenhum aluno < 5,0 no 3º Bi')
-        : 'Nenhuma nota lançada no 3º Bi';
+    if (isInicioAno) {
+      card1Badge = showOnlyActive ? 'Ativos' : 'Matriculados';
+      card1Subtitle = semTutor > 0 ? `${semTutor} sem tutor designado` : '100% sob tutoria ativa';
+      card2Badge = 'Cadastradas';
+      card2Subtitle = `${turmasCount} ${turmasCount === 1 ? 'turma ativa' : 'turmas ativas'} no sistema`;
     } else if (selectedBimestre === 'geral') {
+      const regBims = availableBimestres.filter(b => b <= 4);
+      const hasC5 = availableBimestres.includes(5);
+      const rangeText = regBims.length > 1
+        ? `1º ao ${regBims[regBims.length - 1]}º Bi`
+        : (regBims.length === 1 ? `${regBims[0]}º Bi` : (hasC5 ? '5º Conc.' : 'Geral'));
+
+      card1Badge = 'Geral';
+      card1Subtitle = semTutor > 0 ? `${semTutor} sem tutor designado` : '100% sob tutoria ativa';
+      card2Badge = 'Geral';
+      card2Subtitle = turmasComNotasCount > 0
+        ? `${turmasComNotasCount} de ${turmasCount} ${turmasCount === 1 ? 'turma' : 'turmas'} com notas`
+        : `${turmasCount} ${turmasCount === 1 ? 'classe organizada' : 'classes organizadas'}`;
       cardCCBadge = 'Geral';
-      cardCCSubtitle = ccQtd > 0 ? 'Média Geral consolidada' : 'Média das notas';
+      cardCCSubtitle = ccQtd > 0
+        ? `Média Geral (${rangeText})`
+        : (hasConceitoUrl ? 'Aguardando notas do Mapão' : 'Mapão SED não vinculado');
+      card3Badge = 'Geral';
+      card3Subtitle = geralPPQtd > 0
+        ? 'Média diagnóstica acumulada'
+        : (hasProvaUrl ? 'Aguardando notas da Prova' : 'Prova Paulista não vinculada');
+      card4Badge = 'Conselho';
+      card4Subtitle = emRisco > 0
+        ? `${emRisco} ${emRisco === 1 ? 'aluno' : 'alunos'} com média < 5,0`
+        : 'Nenhum aluno < 5,0 na Média Geral';
+    } else {
+      // Período específico: 1º..4º Bimestre ou 5º Conceito
+      const isParcial = hasMapaoNoPeriodo && emLancamento > 0;
+      card1Badge = isLatestPeriod
+        ? (isQuintoConceito ? '5º Conc. (Final)' : `${shortLabel} (Atual)`)
+        : longLabel;
+      card1Subtitle = isParcial
+        ? (totalAvaliados > 0
+            ? `${totalAvaliados} ${totalAvaliados === 1 ? 'avaliado' : 'avaliados'} • ${emLancamento} a lançar`
+            : `${emLancamento} com notas a lançar`)
+        : (totalAvaliados > 0
+            ? `${totalAvaliados} ${totalAvaliados === 1 ? 'avaliado' : 'avaliados'} no ${longLabel}`
+            : (semTutor > 0 ? `${semTutor} sem tutor designado` : '100% sob tutoria ativa'));
+
+      card2Badge = shortLabel;
+      card2Subtitle = turmasComNotasCount > 0
+        ? `${turmasComNotasCount} ${turmasComNotasCount === 1 ? 'turma' : 'turmas'} com notas lançadas`
+        : (hasMapaoNoPeriodo ? 'Notas em lançamento nas turmas' : `${turmasCount} ${turmasCount === 1 ? 'turma cadastrada' : 'turmas cadastradas'}`);
+
+      cardCCBadge = shortLabel;
+      cardCCSubtitle = ccQtd > 0
+        ? (isQuintoConceito ? 'Média do 5º Conceito' : `Média Conselho (${shortLabel})`)
+        : (hasMapaoNoPeriodo
+            ? 'Notas em lançamento'
+            : (hasConceitoUrl ? `Sem notas no ${shortLabel}` : 'Mapão SED não vinculado'));
+
+      card3Badge = shortLabel;
+      card3Subtitle = ppQtd > 0
+        ? `Média Prova Paulista (${shortLabel})`
+        : (hasProvaNoPeriodo
+            ? `Notas em lançamento (${shortLabel})`
+            : (hasProvaUrl ? `Sem aplicação no ${shortLabel}` : 'Prova Paulista não vinculada'));
+
+      card4Badge = isParcial ? `${shortLabel} (Parcial)` : shortLabel;
+      card4Subtitle = (totalAvaliados > 0 || emRisco > 0)
+        ? (emRisco > 0
+            ? (totalNotasEmRisco > emRisco
+                ? `${totalNotasEmRisco} notas < 5,0 (${emRisco} ${emRisco === 1 ? 'aluno' : 'alunos'})`
+                : `${emRisco} ${emRisco === 1 ? 'aluno' : 'alunos'} < 5,0 no ${shortLabel}`)
+            : `Nenhum aluno < 5,0 no ${shortLabel}`)
+        : (hasMapaoNoPeriodo ? `Nenhuma nota lançada no ${shortLabel}` : `Sem notas lançadas no ${shortLabel}`);
     }
 
     return {
@@ -806,6 +910,12 @@ const Dashboard = ({
       emLancamento,
       semTutor,
       turmasCount,
+      turmasComNotasCount,
+      tutoresAtivosCount,
+      totalAnotacoes,
+      alunosComAnotacao,
+      hasMapaoNoPeriodo,
+      hasProvaNoPeriodo,
       ccMedia: ccMediaCalc,
       ppMedia: ppMediaCalc,
       card1Badge,
@@ -819,7 +929,11 @@ const Dashboard = ({
       card4Badge,
       card4Subtitle,
     };
-  }, [enrichedStudents, selectedBimestre, stats.totalGroups]);
+  }, [
+    enrichedStudents, selectedBimestre, isInicioAno, latestBimestre,
+    availableBimestres, academicCycle, stats.totalGroups, stats.performanceStats,
+    showOnlyActive, hasConceitoUrl, hasProvaUrl
+  ]);
 
   // ── Auditoria e Validação da Inclusão dos Alunos do Mapão no Dashboard ─────
   const mapaoCoverage = useMemo(() => {
@@ -892,7 +1006,16 @@ const Dashboard = ({
           "Situação": s.situacao,
         };
 
+        if (isInicioAno) {
+          return row;
+        }
+
         if (isMediasOnly) {
+          if (selectedBimestre === 'geral') {
+            availableBimestres.forEach(bNum => {
+              row[formatPeriodLongLabel(String(bNum))] = getCCMediaForPeriod(s, String(bNum));
+            });
+          }
           row["Conselho de Classe (Média)"] = getCCMedia(s);
           row["Prova Paulista (Média)"] = getPPMedia(s);
           if (hasItinerario) {
@@ -1045,26 +1168,40 @@ const Dashboard = ({
           {/* ── 3.1 Painel Superior: Cards de Bimestre & Filtros de Alunos ── */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
             
-            {/* Card 1: Seletor de Bimestre & Panorama Geral da Turma */}
+            {/* Card 1: Seletor de Período (Dinâmico) & Panorama Geral */}
             <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-300 shadow-md flex flex-col justify-between gap-3">
               <div>
                 <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
-                  <div className="relative inline-flex items-center">
-                    <Calendar className="w-4 h-4 text-blue-600 absolute left-3 pointer-events-none" />
-                    <select
-                      id="bimestre-selector"
-                      aria-label="Selecionar Bimestre ou Média Geral"
-                      value={selectedBimestre}
-                      onChange={(e) => setSelectedBimestre(e.target.value)}
-                      className="appearance-none bg-slate-50 hover:bg-slate-100/80 focus:bg-white text-slate-800 text-sm sm:text-base font-bold pl-9 pr-8 py-1.5 rounded-xl border border-slate-200/80 hover:border-slate-300 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/10 transition-all cursor-pointer shadow-2xs"
-                    >
-                      <option value="3">3º Bimestre (Atual)</option>
-                      <option value="2">2º Bimestre</option>
-                      <option value="1">1º Bimestre</option>
-                      <option value="geral">Média Geral</option>
-                    </select>
-                    <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 pointer-events-none" />
-                  </div>
+                  {isInicioAno ? (
+                    <span className="inline-flex items-center gap-1.5 bg-transparent text-slate-600 text-xs font-semibold px-2.5 py-1 rounded-lg border border-slate-200/80">
+                      <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span>Início do Ano Letivo • Tutoria</span>
+                    </span>
+                  ) : (
+                    <div className="relative inline-flex items-center">
+                      <Calendar className="w-4 h-4 text-blue-600 absolute left-3 pointer-events-none" />
+                      <select
+                        id="bimestre-selector"
+                        aria-label="Selecionar Bimestre ou Média Geral"
+                        value={selectedBimestre}
+                        onChange={(e) => setSelectedBimestre(e.target.value)}
+                        className="appearance-none bg-slate-50 hover:bg-slate-100/80 focus:bg-white text-slate-800 text-sm sm:text-base font-bold pl-9 pr-8 py-1.5 rounded-xl border border-slate-200/80 hover:border-slate-300 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/10 transition-all cursor-pointer shadow-2xs"
+                      >
+                        {[...availableBimestres].reverse().map(bNum => {
+                          const isLatest = bNum === latestBimestre;
+                          const labelBase = formatPeriodLongLabel(String(bNum));
+                          const suffix = isLatest ? (bNum === 5 ? ' (Final)' : ' (Atual)') : '';
+                          return (
+                            <option key={bNum} value={String(bNum)}>
+                              {`${labelBase}${suffix}`}
+                            </option>
+                          );
+                        })}
+                        <option value="geral">Média Geral</option>
+                      </select>
+                      <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 pointer-events-none" />
+                    </div>
+                  )}
 
                   {/* Badges sutis de status & Ações Rápidas */}
                   <div className="flex items-center gap-2 flex-wrap">
@@ -1073,17 +1210,17 @@ const Dashboard = ({
                       {pedagogicalStats.total} alunos
                     </span>
 
-                    {onOpenTraceability && (
+                    {onOpenTraceability && !isInicioAno && academicCycle.hasConceito && (
                       <button
                         type="button"
-                        onClick={() => onOpenTraceability(selectedBimestre, currentAnalyzedTurma)}
+                        onClick={() => onOpenTraceability(selectedBimestre === 'geral' ? String(latestBimestre || 1) : selectedBimestre, currentAnalyzedTurma)}
                         className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 text-slate-700 hover:text-blue-700 border border-slate-200/80 hover:border-slate-300 shadow-2xs transition-all cursor-pointer group"
                         title="Auditoria dos lançamentos de notas do conselho bimestral"
                         aria-label="Abrir auditoria de lançamentos de notas"
                       >
                         <ClipboardList className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-600 transition-colors" />
                         <span>Lançamentos</span>
-                        {selectedBimestre === '3' && pedagogicalStats.emLancamento > 0 && (
+                        {pedagogicalStats.hasMapaoNoPeriodo && pedagogicalStats.emLancamento > 0 && (
                           <span className="px-1.5 py-0.2 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200/60 ml-0.5">
                             {pedagogicalStats.emLancamento}
                           </span>
@@ -1097,11 +1234,31 @@ const Dashboard = ({
                   {currentTitle}
                 </h2>
                 <p className="text-xs text-slate-500 mt-1">
-                  {selectedBimestre === '3' 
-                    ? 'Acompanhamento do ano letivo com histórico do 1º e 2º Bimestres, notas em digitação do 3º Bi e Prova Paulista.'
-                    : selectedBimestre === 'geral'
-                    ? 'Visão consolidada da média geral acumulada do ano letivo e desempenho global dos alunos.'
-                    : `Visualização e histórico das notas consolidadas do ${selectedBimestre}º Bimestre.`}
+                  {(() => {
+                    if (isInicioAno) {
+                      return 'Acompanhamento inicial de tutoria e anotações. Assim que o Mapão SED ou a Prova Paulista forem vinculados, os bimestres aparecerão automaticamente.';
+                    }
+                    if (selectedBimestre === 'geral') {
+                      const regBims = availableBimestres.filter(b => b <= 4);
+                      const hasC5 = availableBimestres.includes(5);
+                      const rangeDesc = regBims.length > 1
+                        ? `do 1º ao ${regBims[regBims.length - 1]}º Bimestre`
+                        : (regBims.length === 1 ? `do ${regBims[0]}º Bimestre` : 'do ano letivo');
+                      return `Visão consolidada da média geral acumulada (${rangeDesc}${hasC5 ? ' + 5º Conceito' : ''}) e desempenho global dos alunos.`;
+                    }
+                    if (selectedBimestre === '5') {
+                      return 'Fechamento anual (5º Conceito / Recuperação Final) com consolidação dos 4 bimestres e foco em recuperação.';
+                    }
+                    const selNum = getBimestreNum(selectedBimestre);
+                    if (selNum === 1) {
+                      return 'Acompanhamento do 1º Bimestre com resultados do Conselho de Classe e Prova Paulista.';
+                    }
+                    const prevBims = availableBimestres.filter(b => b < selNum);
+                    if (prevBims.length > 0 && selNum === latestBimestre) {
+                      return `Acompanhamento do ano letivo com histórico anterior e resultados do ${selNum}º Bimestre.`;
+                    }
+                    return `Visualização e histórico das notas consolidadas do ${selNum}º Bimestre.`;
+                  })()}
                 </p>
               </div>
             </div>
@@ -1194,147 +1351,249 @@ const Dashboard = ({
 
 
 
-          {/* ── 3.2 Cartões de Resumo (Dados Centralizados e Harmoniosos) ── */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
-            
-            {/* Card 1: Tutorados */}
-            <div className="bg-white rounded-2xl p-5 border border-slate-300 shadow-md hover:border-slate-400 hover:shadow-lg transition-all text-center flex flex-col items-center justify-center">
-              <div className="flex items-center justify-center gap-1.5 mb-2 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
-                <Users className="w-3.5 h-3.5 text-blue-600" />
-                <span>Tutorados</span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 ml-1">
-                  {pedagogicalStats.card1Badge}
-                </span>
-              </div>
-              <div className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight my-0.5">
-                {pedagogicalStats.total}
-              </div>
-              <p className="text-[11px] text-slate-500 font-medium text-center">
-                {pedagogicalStats.card1Subtitle}
-              </p>
-              {mapaoCoverage && mapaoCoverage.diagnostico && mapaoCoverage.diagnostico.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowMapaoAuditModal(true)}
-                  className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 text-center border border-amber-200/80 px-2 py-0.5 rounded-md cursor-pointer transition-all shadow-2xs group"
-                  title="Clique para ver detalhes dos alunos divergentes do Mapão"
-                >
-                  <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0 group-hover:scale-110 transition-transform" />
-                  <span>Mapão: {mapaoCoverage.mapaoCount} • {mapaoCoverage.diagnostico.length} {mapaoCoverage.diagnostico.length === 1 ? 'divergência' : 'divergências'}</span>
-                </button>
-              )}
-              {onOpenTraceability && pedagogicalStats.emLancamento > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onOpenTraceability(selectedBimestre, currentAnalyzedTurma)}
-                  className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer transition-colors"
-                  title="Auditar lançamentos do bimestre"
-                >
-                  <Search className="w-3 h-3" />
-                  Auditar lançamentos ↗
-                </button>
-              )}
-            </div>
-
-            {/* Card 2: Turmas */}
-            <div className="bg-white rounded-2xl p-5 border border-slate-300 shadow-md hover:border-slate-400 hover:shadow-lg transition-all text-center flex flex-col items-center justify-center">
-              <div className="flex items-center justify-center gap-1.5 mb-2 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
-                <GraduationCap className="w-3.5 h-3.5 text-blue-600" />
-                <span>Turmas</span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 ml-1">
-                  {pedagogicalStats.card2Badge}
-                </span>
-              </div>
-              <div className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight my-0.5">
-                {pedagogicalStats.turmasCount ?? stats.totalGroups ?? '1'}
-              </div>
-              <p className="text-[11px] text-slate-500 font-medium text-center">
-                {pedagogicalStats.card2Subtitle}
-              </p>
-            </div>
-
-            {/* Card 3: Conselho de Classe */}
-            <div className="bg-white rounded-2xl p-5 border border-slate-300 shadow-md hover:border-slate-400 hover:shadow-lg transition-all text-center flex flex-col items-center justify-center">
-              <div className="flex items-center justify-center gap-1.5 mb-2 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
-                <BookOpen className="w-3.5 h-3.5 text-indigo-600" />
-                <span>Conselho de Classe</span>
-                {pedagogicalStats.cardCCBadge && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 ml-1">
-                    {pedagogicalStats.cardCCBadge}
+          {/* ── 3.2 Cartões de Resumo (Adaptativos à Fase do Ano Letivo) ── */}
+          {isInicioAno ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+              {/* Card 1: Tutorados */}
+              <div className="bg-white rounded-2xl p-5 border border-slate-300 shadow-md hover:border-slate-400 hover:shadow-lg transition-all text-center flex flex-col items-center justify-center">
+                <div className="flex items-center justify-center gap-1.5 mb-2 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
+                  <Users className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Tutorados</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 ml-1">
+                    {pedagogicalStats.card1Badge}
                   </span>
-                )}
-              </div>
-              <div className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight my-0.5">
-                {pedagogicalStats.total > 0 && pedagogicalStats.ccMedia !== '-' 
-                  ? pedagogicalStats.ccMedia 
-                  : (pedagogicalStats.total > 0 && stats.performanceStats?.ccAvg && stats.performanceStats.ccAvg !== 'S/D' ? stats.performanceStats.ccAvg : '-')}
-              </div>
-              <p className="text-[11px] text-slate-500 font-medium text-center">
-                {pedagogicalStats.cardCCSubtitle}
-              </p>
-            </div>
-
-            {/* Card 4: Prova Paulista */}
-            <div className="bg-white rounded-2xl p-5 border border-slate-300 shadow-md hover:border-slate-400 hover:shadow-lg transition-all text-center flex flex-col items-center justify-center">
-              <div className="flex items-center justify-center gap-1.5 mb-2 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
-                <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                <span>Prova Paulista</span>
-                {pedagogicalStats.card3Badge && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 ml-1">
-                    {pedagogicalStats.card3Badge}
-                  </span>
-                )}
-              </div>
-              <div className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight my-0.5">
-                {pedagogicalStats.total > 0 && pedagogicalStats.ppMedia !== '-' 
-                  ? pedagogicalStats.ppMedia 
-                  : (pedagogicalStats.total > 0 && stats.performanceStats?.ppAvg && stats.performanceStats.ppAvg !== 'S/D' ? stats.performanceStats.ppAvg : '-')}
-              </div>
-              <p className="text-[11px] text-slate-500 font-medium text-center">
-                {pedagogicalStats.card3Subtitle}
-              </p>
-            </div>
-
-            {/* Card 5: Alunos em Atenção (< 5,0) */}
-            {/* Card 4: Foco de Atenção (Conselho de Classe) */}
-            <div 
-              onClick={() => {
-                if (onOpenLowGradesReport) {
-                  if (filterMode === 'tutor' && selectedValue && selectedValue !== 'Todos') {
-                    onOpenLowGradesReport(selectedBimestre, currentAnalyzedTurma, selectedValue);
-                  } else {
-                    onOpenLowGradesReport(selectedBimestre, currentAnalyzedTurma);
-                  }
-                }
-              }}
-              className={`rounded-2xl p-5 border shadow-md transition-all text-center flex flex-col items-center justify-center ${
-                onOpenLowGradesReport 
-                  ? 'bg-white border-slate-300 hover:border-slate-400 hover:shadow-lg cursor-pointer group' 
-                  : 'bg-white border-slate-300'
-              }`}
-            >
-              <div className="flex items-center justify-center gap-1.5 mb-2 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
-                <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
-                <span>Foco de Atenção</span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200/60 ml-1">
-                  {pedagogicalStats.card4Badge}
-                </span>
-              </div>
-              <div className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight my-0.5">
-                {pedagogicalStats.emRisco}
-              </div>
-              <p className="text-[11px] text-slate-500 font-medium text-center">
-                {pedagogicalStats.card4Subtitle}
-              </p>
-              {onOpenLowGradesReport && (
-                <div className="mt-2.5 flex items-center justify-center gap-1 text-xs font-semibold text-blue-600 group-hover:text-blue-800 pt-2 border-t border-slate-100 w-full">
-                  <span>Abrir Relatório</span>
-                  <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                 </div>
-              )}
-            </div>
+                <div className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight my-0.5">
+                  {pedagogicalStats.total}
+                </div>
+                <p className="text-[11px] text-slate-500 font-medium text-center">
+                  {pedagogicalStats.card1Subtitle}
+                </p>
+              </div>
 
-          </div>
+              {/* Card 2: Turmas */}
+              <div className="bg-white rounded-2xl p-5 border border-slate-300 shadow-md hover:border-slate-400 hover:shadow-lg transition-all text-center flex flex-col items-center justify-center">
+                <div className="flex items-center justify-center gap-1.5 mb-2 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
+                  <GraduationCap className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Turmas</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 ml-1">
+                    {pedagogicalStats.card2Badge}
+                  </span>
+                </div>
+                <div className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight my-0.5">
+                  {pedagogicalStats.turmasCount ?? stats.totalGroups ?? '1'}
+                </div>
+                <p className="text-[11px] text-slate-500 font-medium text-center">
+                  {pedagogicalStats.card2Subtitle}
+                </p>
+              </div>
+
+              {/* Card 3: Tutores Ativos */}
+              <div className="bg-white rounded-2xl p-5 border border-slate-300 shadow-md hover:border-slate-400 hover:shadow-lg transition-all text-center flex flex-col items-center justify-center">
+                <div className="flex items-center justify-center gap-1.5 mb-2 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
+                  <UserCheck className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>Tutores</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 ml-1">
+                    Equipe
+                  </span>
+                </div>
+                <div className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight my-0.5">
+                  {pedagogicalStats.tutoresAtivosCount}
+                </div>
+                <p className="text-[11px] text-slate-500 font-medium text-center">
+                  {pedagogicalStats.tutoresAtivosCount > 0
+                    ? `Média de ${(pedagogicalStats.total / pedagogicalStats.tutoresAtivosCount).toFixed(1).replace('.', ',')} alunos por tutor`
+                    : 'Nenhum tutor atribuído'}
+                </p>
+              </div>
+
+              {/* Card 4: Anotações de Tutoria */}
+              <div className="bg-white rounded-2xl p-5 border border-slate-300 shadow-md hover:border-slate-400 hover:shadow-lg transition-all text-center flex flex-col items-center justify-center">
+                <div className="flex items-center justify-center gap-1.5 mb-2 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
+                  <MessageSquare className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Anotações</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 ml-1">
+                    Tutoria
+                  </span>
+                </div>
+                <div className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight my-0.5">
+                  {pedagogicalStats.totalAnotacoes}
+                </div>
+                <p className="text-[11px] text-slate-500 font-medium text-center">
+                  {pedagogicalStats.alunosComAnotacao > 0
+                    ? `${pedagogicalStats.alunosComAnotacao} de ${pedagogicalStats.total} alunos com registro`
+                    : 'Nenhum registro lançado ainda'}
+                </p>
+              </div>
+
+              {/* Card 5: Avaliações (Aguardando 1º Bimestre) */}
+              <div className="bg-gradient-to-b from-slate-50/80 to-white rounded-2xl p-5 border border-dashed border-slate-300 shadow-sm text-center flex flex-col items-center justify-center">
+                <div className="flex items-center justify-center gap-1.5 mb-2 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
+                  <Clock className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Avaliações</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/70 ml-1">
+                    1º Bi
+                  </span>
+                </div>
+                <div className="text-sm font-bold text-slate-700 my-1">
+                  Aguardando 1º Bimestre
+                </div>
+                <p className="text-[11px] text-slate-500 font-medium text-center">
+                  Sem Mapão SED ou Prova Paulista
+                </p>
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    onClick={onOpenSettings}
+                    className="mt-2.5 inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-800 pt-2 border-t border-slate-200/70 w-full justify-center cursor-pointer transition-colors"
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                    <span>Configurar planilhas</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+              
+              {/* Card 1: Tutorados */}
+              <div className="bg-white rounded-2xl p-5 border border-slate-300 shadow-md hover:border-slate-400 hover:shadow-lg transition-all text-center flex flex-col items-center justify-center">
+                <div className="flex items-center justify-center gap-1.5 mb-2 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
+                  <Users className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Tutorados</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 ml-1">
+                    {pedagogicalStats.card1Badge}
+                  </span>
+                </div>
+                <div className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight my-0.5">
+                  {pedagogicalStats.total}
+                </div>
+                <p className="text-[11px] text-slate-500 font-medium text-center">
+                  {pedagogicalStats.card1Subtitle}
+                </p>
+                {mapaoCoverage && mapaoCoverage.diagnostico && mapaoCoverage.diagnostico.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowMapaoAuditModal(true)}
+                    className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 text-center border border-amber-200/80 px-2 py-0.5 rounded-md cursor-pointer transition-all shadow-2xs group"
+                    title="Clique para ver detalhes dos alunos divergentes do Mapão"
+                  >
+                    <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0 group-hover:scale-110 transition-transform" />
+                    <span>Mapão: {mapaoCoverage.mapaoCount} • {mapaoCoverage.diagnostico.length} {mapaoCoverage.diagnostico.length === 1 ? 'divergência' : 'divergências'}</span>
+                  </button>
+                )}
+                {onOpenTraceability && pedagogicalStats.hasMapaoNoPeriodo && pedagogicalStats.emLancamento > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenTraceability(selectedBimestre, currentAnalyzedTurma)}
+                    className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer transition-colors"
+                    title="Auditar lançamentos do bimestre"
+                  >
+                    <Search className="w-3 h-3" />
+                    Auditar lançamentos ↗
+                  </button>
+                )}
+              </div>
+
+              {/* Card 2: Turmas */}
+              <div className="bg-white rounded-2xl p-5 border border-slate-300 shadow-md hover:border-slate-400 hover:shadow-lg transition-all text-center flex flex-col items-center justify-center">
+                <div className="flex items-center justify-center gap-1.5 mb-2 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
+                  <GraduationCap className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Turmas</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 ml-1">
+                    {pedagogicalStats.card2Badge}
+                  </span>
+                </div>
+                <div className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight my-0.5">
+                  {pedagogicalStats.turmasCount ?? stats.totalGroups ?? '1'}
+                </div>
+                <p className="text-[11px] text-slate-500 font-medium text-center">
+                  {pedagogicalStats.card2Subtitle}
+                </p>
+              </div>
+
+              {/* Card 3: Conselho de Classe */}
+              <div className="bg-white rounded-2xl p-5 border border-slate-300 shadow-md hover:border-slate-400 hover:shadow-lg transition-all text-center flex flex-col items-center justify-center">
+                <div className="flex items-center justify-center gap-1.5 mb-2 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
+                  <BookOpen className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>Conselho de Classe</span>
+                  {pedagogicalStats.cardCCBadge && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 ml-1">
+                      {pedagogicalStats.cardCCBadge}
+                    </span>
+                  )}
+                </div>
+                <div className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight my-0.5">
+                  {pedagogicalStats.total > 0 && pedagogicalStats.ccMedia !== '-' 
+                    ? pedagogicalStats.ccMedia 
+                    : (selectedBimestre === 'geral' && pedagogicalStats.total > 0 && stats.performanceStats?.ccAvg && stats.performanceStats.ccAvg !== 'S/D' ? stats.performanceStats.ccAvg : '-')}
+                </div>
+                <p className="text-[11px] text-slate-500 font-medium text-center">
+                  {pedagogicalStats.cardCCSubtitle}
+                </p>
+              </div>
+
+              {/* Card 4: Prova Paulista */}
+              <div className="bg-white rounded-2xl p-5 border border-slate-300 shadow-md hover:border-slate-400 hover:shadow-lg transition-all text-center flex flex-col items-center justify-center">
+                <div className="flex items-center justify-center gap-1.5 mb-2 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
+                  <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Prova Paulista</span>
+                  {pedagogicalStats.card3Badge && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 ml-1">
+                      {pedagogicalStats.card3Badge}
+                    </span>
+                  )}
+                </div>
+                <div className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight my-0.5">
+                  {pedagogicalStats.total > 0 && pedagogicalStats.ppMedia !== '-' 
+                    ? pedagogicalStats.ppMedia 
+                    : (selectedBimestre === 'geral' && pedagogicalStats.total > 0 && stats.performanceStats?.ppAvg && stats.performanceStats.ppAvg !== 'S/D' ? stats.performanceStats.ppAvg : '-')}
+                </div>
+                <p className="text-[11px] text-slate-500 font-medium text-center">
+                  {pedagogicalStats.card3Subtitle}
+                </p>
+              </div>
+
+              {/* Card 5: Foco de Atenção (Conselho de Classe) */}
+              <div 
+                onClick={() => {
+                  if (onOpenLowGradesReport) {
+                    if (filterMode === 'tutor' && selectedValue && selectedValue !== 'Todos') {
+                      onOpenLowGradesReport(selectedBimestre, currentAnalyzedTurma, selectedValue);
+                    } else {
+                      onOpenLowGradesReport(selectedBimestre, currentAnalyzedTurma);
+                    }
+                  }
+                }}
+                className={`rounded-2xl p-5 border shadow-md transition-all text-center flex flex-col items-center justify-center ${
+                  onOpenLowGradesReport 
+                    ? 'bg-white border-slate-300 hover:border-slate-400 hover:shadow-lg cursor-pointer group' 
+                    : 'bg-white border-slate-300'
+                }`}
+              >
+                <div className="flex items-center justify-center gap-1.5 mb-2 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Foco de Atenção</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200/60 ml-1">
+                    {pedagogicalStats.card4Badge}
+                  </span>
+                </div>
+                <div className="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight my-0.5">
+                  {pedagogicalStats.emRisco}
+                </div>
+                <p className="text-[11px] text-slate-500 font-medium text-center">
+                  {pedagogicalStats.card4Subtitle}
+                </p>
+                {onOpenLowGradesReport && (
+                  <div className="mt-2.5 flex items-center justify-center gap-1 text-xs font-semibold text-blue-600 group-hover:text-blue-800 pt-2 border-t border-slate-100 w-full">
+                    <span>Abrir Relatório</span>
+                    <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  </div>
+                )}
+              </div>
+
+            </div>
+          )}
 
           {/* ── 3.3 Leaderboard Top 5 Prova Paulista (RankingPanel) ───── */}
           {showRanking && (
@@ -1353,92 +1612,101 @@ const Dashboard = ({
             {/* Bloco de Visão & Exportação */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between w-full gap-3 flex-wrap">
               
-              {/* Botões de Visão: Prova Paulista, Conselho de Classe e Médias */}
-              <div className="flex bg-slate-100 p-1 rounded-xl gap-1 border border-slate-200/60 flex-wrap items-center">
-                <button 
-                  type="button"
-                  onClick={handleToggleProvaPaulista}
-                  title="Exibir disciplinas avaliadas na Prova Paulista para o bimestre selecionado e sua média"
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
-                    showProvaPaulista 
-                      ? 'bg-blue-600 text-white shadow-xs' 
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                  }`}
-                >
-                  <span className={`w-2 h-2 rounded-full ${showProvaPaulista ? 'bg-white' : 'bg-blue-500'}`} />
-                  <span>Prova Paulista</span>
-                  {ppDisciplinasList.length > 0 && (
-                    <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                      showProvaPaulista ? 'bg-blue-700/80 text-blue-100' : 'bg-slate-200 text-slate-700'
-                    }`}>
-                      {ppDisciplinasList.length}
-                    </span>
-                  )}
-                </button>
-
-                <button 
-                  type="button"
-                  onClick={handleToggleConselhoClasse}
-                  title="Exibir disciplinas do Conselho de Classe (boletim) para o bimestre selecionado e sua média"
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
-                    showConselhoClasse 
-                      ? 'bg-indigo-600 text-white shadow-xs' 
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                  }`}
-                >
-                  <span className={`w-2 h-2 rounded-full ${showConselhoClasse ? 'bg-white' : 'bg-indigo-500'}`} />
-                  <span>Conselho de Classe</span>
-                  {ccDisciplinasList.length > 0 && (
-                    <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                      showConselhoClasse ? 'bg-indigo-700/80 text-indigo-100' : 'bg-slate-200 text-slate-700'
-                    }`}>
-                      {ccDisciplinasList.length}
-                    </span>
-                  )}
-                </button>
-
-                {hasItinerario && (
+              {isInicioAno ? (
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-transparent text-emerald-800 border border-emerald-200/70">
+                    <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Visão de Tutoria e Acompanhamento Inicial</span>
+                  </span>
+                </div>
+              ) : (
+                /* Botões de Visão: Prova Paulista, Conselho de Classe e Médias */
+                <div className="flex bg-slate-100 p-1 rounded-xl gap-1 border border-slate-200/60 flex-wrap items-center">
                   <button 
                     type="button"
-                    onClick={handleToggleItinerario}
-                    title="Exibir componentes do Itinerário Digital para o bimestre selecionado e sua média"
+                    onClick={handleToggleProvaPaulista}
+                    title="Exibir disciplinas avaliadas na Prova Paulista para o período selecionado e sua média"
                     className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
-                      showItinerario 
-                        ? 'bg-sky-600 text-white shadow-xs' 
+                      showProvaPaulista 
+                        ? 'bg-blue-600 text-white shadow-xs' 
                         : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                     }`}
                   >
-                    <span className={`w-2 h-2 rounded-full ${showItinerario ? 'bg-white' : 'bg-sky-500'}`} />
-                    <span>Itinerário Digital</span>
-                    {itinerarioDisciplinasList.length > 0 && (
+                    <span className={`w-2 h-2 rounded-full ${showProvaPaulista ? 'bg-white' : 'bg-blue-500'}`} />
+                    <span>Prova Paulista</span>
+                    {ppDisciplinasList.length > 0 && (
                       <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                        showItinerario ? 'bg-sky-700/80 text-sky-100' : 'bg-slate-200 text-slate-700'
+                        showProvaPaulista ? 'bg-blue-700/80 text-blue-100' : 'bg-slate-200 text-slate-700'
                       }`}>
-                        {itinerarioDisciplinasList.length}
+                        {ppDisciplinasList.length}
                       </span>
                     )}
                   </button>
-                )}
 
-                <button 
-                  type="button"
-                  onClick={handleSelectMediasOnly}
-                  title="Exibir somente as médias gerais consolidadas do Conselho de Classe, Prova Paulista e Itinerário Digital"
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
-                    isMediasOnly 
-                      ? 'bg-white text-slate-900 shadow-2xs border border-slate-200/80 font-bold' 
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-                  }`}
-                >
-                  <Sparkles className={`w-3.5 h-3.5 ${isMediasOnly ? 'text-amber-500' : 'text-slate-400'}`} />
-                  <span>Médias</span>
-                </button>
-              </div>
+                  <button 
+                    type="button"
+                    onClick={handleToggleConselhoClasse}
+                    title="Exibir disciplinas do Conselho de Classe (boletim) para o período selecionado e sua média"
+                    className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                      showConselhoClasse 
+                        ? 'bg-indigo-600 text-white shadow-xs' 
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                    }`}
+                  >
+                    <span className={`w-2 h-2 rounded-full ${showConselhoClasse ? 'bg-white' : 'bg-indigo-500'}`} />
+                    <span>Conselho de Classe</span>
+                    {ccDisciplinasList.length > 0 && (
+                      <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                        showConselhoClasse ? 'bg-indigo-700/80 text-indigo-100' : 'bg-slate-200 text-slate-700'
+                      }`}>
+                        {ccDisciplinasList.length}
+                      </span>
+                    )}
+                  </button>
+
+                  {hasItinerario && (
+                    <button 
+                      type="button"
+                      onClick={handleToggleItinerario}
+                      title="Exibir componentes do Itinerário Digital para o período selecionado e sua média"
+                      className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                        showItinerario 
+                          ? 'bg-sky-600 text-white shadow-xs' 
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                      }`}
+                    >
+                      <span className={`w-2 h-2 rounded-full ${showItinerario ? 'bg-white' : 'bg-sky-500'}`} />
+                      <span>Itinerário Digital</span>
+                      {itinerarioDisciplinasList.length > 0 && (
+                        <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                          showItinerario ? 'bg-sky-700/80 text-sky-100' : 'bg-slate-200 text-slate-700'
+                        }`}>
+                          {itinerarioDisciplinasList.length}
+                        </span>
+                      )}
+                    </button>
+                  )}
+
+                  <button 
+                    type="button"
+                    onClick={handleSelectMediasOnly}
+                    title="Exibir somente as médias consolidadas do Conselho de Classe, Prova Paulista e Itinerário Digital"
+                    className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                      isMediasOnly 
+                        ? 'bg-white text-slate-900 shadow-2xs border border-slate-200/80 font-bold' 
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                    }`}
+                  >
+                    <Sparkles className={`w-3.5 h-3.5 ${isMediasOnly ? 'text-amber-500' : 'text-slate-400'}`} />
+                    <span>Médias</span>
+                  </button>
+                </div>
+              )}
 
               {/* Botão Baixar Excel */}
               <button
                 onClick={handleExportExcel}
-                title="Baixar Tabela com Linha do Tempo em Excel"
+                title="Baixar Tabela em Excel"
                 className="px-3.5 py-1.5 text-slate-700 hover:text-blue-700 bg-white hover:bg-blue-50 rounded-xl transition-all border border-slate-200 hover:border-blue-300 flex items-center justify-center gap-1.5 shadow-2xs text-xs font-semibold cursor-pointer"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-blue-600" />
@@ -1478,10 +1746,23 @@ const Dashboard = ({
                       <div className="flex items-center gap-1.5">Alunos <SortIcon columnKey="alunos" sortConfig={sortConfig} /></div>
                     </th>
 
-                    {/* Visão de Médias: Títulos de Grupo com largura ampla para leitura fluida */}
-                    {isMediasOnly && (
+                    {/* Visão Início do Ano: Situação */}
+                    {isInicioAno && (
+                      <th
+                        rowSpan={2}
+                        className="px-6 py-3 text-center align-middle bg-slate-50 text-slate-600 font-bold border-b border-slate-200/80 text-[10px] uppercase tracking-wider min-w-[140px]"
+                      >
+                        Situação
+                      </th>
+                    )}
+
+                    {/* Visão de Médias: Títulos de Grupo (com Linha do Tempo Bimestral na Média Geral) */}
+                    {!isInicioAno && isMediasOnly && (
                       <>
-                        <th className="px-6 py-2.5 text-center bg-indigo-50/90 text-indigo-950 font-bold border-b border-indigo-200/80 text-xs tracking-wider min-w-[190px]">
+                        <th
+                          colSpan={selectedBimestre === 'geral' ? availableBimestres.length + 1 : 1}
+                          className="px-6 py-2.5 text-center bg-indigo-50/90 text-indigo-950 font-bold border-b border-indigo-200/80 text-xs tracking-wider min-w-[190px]"
+                        >
                           Conselho de Classe
                         </th>
                         <th className="px-6 py-2.5 text-center bg-blue-50/90 text-blue-950 font-bold border-b border-blue-200/80 text-xs tracking-wider min-w-[190px]">
@@ -1496,7 +1777,7 @@ const Dashboard = ({
                     )}
 
                     {/* Visão do Conselho de Classe: Título de Grupo Unificado acima das disciplinas */}
-                    {showConselhoClasse && (
+                    {!isInicioAno && showConselhoClasse && (
                       <th 
                         colSpan={ccDisciplinasList.length + 2} 
                         className="px-4 py-2 text-center bg-indigo-50/80 text-indigo-900 font-bold border-b border-indigo-200/80 text-xs tracking-wider"
@@ -1506,7 +1787,7 @@ const Dashboard = ({
                     )}
 
                     {/* Visão do Itinerário Digital: Título de Grupo Unificado acima das disciplinas */}
-                    {showItinerario && hasItinerario && (
+                    {!isInicioAno && showItinerario && hasItinerario && (
                       <th 
                         colSpan={itinerarioDisciplinasList.length + 1} 
                         className="px-4 py-2 text-center bg-sky-50/80 text-sky-900 font-bold border-b border-sky-200/80 text-xs tracking-wider"
@@ -1516,7 +1797,7 @@ const Dashboard = ({
                     )}
 
                     {/* Visão da Prova Paulista: Título de Grupo Unificado acima das disciplinas */}
-                    {showProvaPaulista && (
+                    {!isInicioAno && showProvaPaulista && (
                       <th 
                         colSpan={ppDisciplinasList.length + 1} 
                         className="px-4 py-2 text-center bg-blue-50/80 text-blue-900 font-bold border-b border-blue-200/80 text-xs tracking-wider"
@@ -1528,42 +1809,63 @@ const Dashboard = ({
 
                   {/* Linha 2: Disciplinas e Médias individuais */}
                   <tr>
-                    {/* Visão de Médias: Sub-colunas com largura ampla */}
-                    {isMediasOnly && (
+                    {/* Visão de Médias: Sub-colunas dinâmicas */}
+                    {!isInicioAno && isMediasOnly && (
                       <>
+                        {selectedBimestre === 'geral' && availableBimestres.map(bNum => (
+                          <th
+                            key={`th-timeline-${bNum}`}
+                            className="px-4 py-2.5 cursor-pointer hover:bg-indigo-100/70 transition-colors text-center whitespace-nowrap bg-indigo-50/25 border-r border-b border-indigo-100/60"
+                            onClick={() => handleDiscSort(`cc_period_${bNum}`)}
+                            title={`Média do ${formatPeriodLongLabel(String(bNum))}`}
+                          >
+                            <div className="flex items-center justify-center gap-1">
+                              <span className="text-xs font-semibold text-indigo-900">
+                                {formatPeriodShortLabel(String(bNum))}
+                              </span>
+                              <ColumnSortIndicator active={discSort.key === `cc_period_${bNum}`} direction={discSort.direction} />
+                            </div>
+                          </th>
+                        ))}
                         <th 
-                          className="px-6 py-2.5 cursor-pointer hover:bg-indigo-100/70 transition-colors text-center min-w-[190px] bg-indigo-50/40 border-r border-b border-indigo-100/60" 
+                          className="px-6 py-2.5 cursor-pointer hover:bg-indigo-100/70 transition-colors text-center min-w-[160px] bg-indigo-50/40 border-r border-b border-indigo-100/60" 
                           onClick={() => handleDiscSort('cc_media')}
                           title="Média consolidada do Conselho de Classe"
                         >
                           <div className="flex items-center justify-center gap-1.5">
                             <span className="text-xs font-bold text-indigo-950">
-                              {selectedBimestre === 'geral' ? 'Média Geral' : `Média ${selectedBimestre}º Bi`}
+                              {selectedBimestre === 'geral'
+                                ? 'Média Geral'
+                                : (selectedBimestre === '5' ? 'Média 5º Conc.' : `Média ${formatPeriodShortLabel(selectedBimestre)}`)}
                             </span>
                             <ColumnSortIndicator active={discSort.key === 'cc_media'} direction={discSort.direction} />
                           </div>
                         </th>
                         <th 
-                          className="px-6 py-2.5 cursor-pointer hover:bg-blue-100/70 transition-colors text-center min-w-[190px] bg-blue-50/40 border-r border-b border-blue-100/60" 
+                          className="px-6 py-2.5 cursor-pointer hover:bg-blue-100/70 transition-colors text-center min-w-[160px] bg-blue-50/40 border-r border-b border-blue-100/60" 
                           onClick={() => handleDiscSort('pp_media')}
                           title="Média consolidada da Prova Paulista"
                         >
                           <div className="flex items-center justify-center gap-1.5">
                             <span className="text-xs font-bold text-blue-950">
-                              {selectedBimestre === 'geral' ? 'Média Geral' : `Média ${selectedBimestre}º Bi`}
+                              {selectedBimestre === 'geral'
+                                ? 'Média Geral'
+                                : `Média ${formatPeriodShortLabel(selectedBimestre)}`}
                             </span>
                             <ColumnSortIndicator active={discSort.key === 'pp_media'} direction={discSort.direction} />
                           </div>
                         </th>
                         {hasItinerario && (
                           <th 
-                            className="px-6 py-2.5 cursor-pointer hover:bg-sky-100/70 transition-colors text-center min-w-[190px] bg-sky-50/40 border-b border-sky-100/60" 
+                            className="px-6 py-2.5 cursor-pointer hover:bg-sky-100/70 transition-colors text-center min-w-[160px] bg-sky-50/40 border-b border-sky-100/60" 
                             onClick={() => handleDiscSort('itinerario_media')}
                             title="Média consolidada do Itinerário Digital"
                           >
                             <div className="flex items-center justify-center gap-1.5">
                               <span className="text-xs font-bold text-sky-950">
-                                {selectedBimestre === 'geral' ? 'Média Geral' : `Média ${selectedBimestre}º Bi`}
+                                {selectedBimestre === 'geral'
+                                  ? 'Média Geral'
+                                  : `Média ${formatPeriodShortLabel(selectedBimestre)}`}
                               </span>
                               <ColumnSortIndicator active={discSort.key === 'itinerario_media'} direction={discSort.direction} />
                             </div>
@@ -1573,7 +1875,7 @@ const Dashboard = ({
                     )}
 
                     {/* Visão do Conselho de Classe: Sub-colunas de Disciplinas + Média + Frequência */}
-                    {showConselhoClasse && (
+                    {!isInicioAno && showConselhoClasse && (
                       <>
                         {ccDisciplinasList.map(disc => (
                           <th
@@ -1612,7 +1914,7 @@ const Dashboard = ({
                     )}
 
                     {/* Visão do Itinerário Digital: Sub-colunas de Disciplinas + Média */}
-                    {showItinerario && hasItinerario && (
+                    {!isInicioAno && showItinerario && hasItinerario && (
                       <>
                         {itinerarioDisciplinasList.map(disc => (
                           <th
@@ -1641,7 +1943,7 @@ const Dashboard = ({
                     )}
 
                     {/* Visão da Prova Paulista: Sub-colunas de Disciplinas + Média */}
-                    {showProvaPaulista && (
+                    {!isInicioAno && showProvaPaulista && (
                       <>
                         {ppDisciplinasList.map(disc => (
                           <th
@@ -1732,9 +2034,27 @@ const Dashboard = ({
                           </button>
                         </td>
 
-                        {/* Visão de Médias: Somente as três médias gerais consolidadas (aumentadas para leitura fluida) */}
-                        {isMediasOnly && (
+                        {/* Visão Início do Ano: Situação */}
+                        {isInicioAno && (
+                          <td className="px-6 py-3.5 whitespace-nowrap text-center border-b border-slate-200/70">
+                            <span className={`inline-block text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-lg border ${
+                              isStudentActive(student.situacao)
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-rose-50 text-rose-700 border-rose-200'
+                            }`}>
+                              {student.situacao || 'Ativo'}
+                            </span>
+                          </td>
+                        )}
+
+                        {/* Visão de Médias: Linha do Tempo Bimestral (na Média Geral) + Médias consolidadas */}
+                        {!isInicioAno && isMediasOnly && (
                           <>
+                            {selectedBimestre === 'geral' && availableBimestres.map(bNum => (
+                              <td key={`td-timeline-${bNum}`} className="px-4 py-3.5 whitespace-nowrap text-center bg-indigo-50/10 border-b border-slate-200/70">
+                                {renderScoreBadge(getCCMediaForPeriod(student, String(bNum)), false, false)}
+                              </td>
+                            ))}
                             <td className="px-6 py-3.5 whitespace-nowrap text-center bg-indigo-50/15 border-b border-slate-200/70">
                               {renderScoreBadge(getCCMedia(student), false, true)}
                             </td>
@@ -1750,7 +2070,7 @@ const Dashboard = ({
                         )}
 
                       {/* Visão do Conselho de Classe: Disciplinas + Média */}
-                      {showConselhoClasse && (
+                      {!isInicioAno && showConselhoClasse && (
                         <>
                           {ccDisciplinasList.map(disc => (
                             <td key={`td-cc-${disc.key}`} className="px-3.5 py-3 whitespace-nowrap text-center border-b border-slate-200/70">
@@ -1780,7 +2100,7 @@ const Dashboard = ({
                       )}
 
                       {/* Visão do Itinerário Digital: Disciplinas + Média */}
-                      {showItinerario && hasItinerario && (
+                      {!isInicioAno && showItinerario && hasItinerario && (
                         <>
                           {itinerarioDisciplinasList.map(disc => (
                             <td key={`td-it-${disc.key}`} className="px-3.5 py-3 whitespace-nowrap text-center border-b border-slate-200/70">
@@ -1794,7 +2114,7 @@ const Dashboard = ({
                       )}
 
                       {/* Visão da Prova Paulista: Disciplinas + Média */}
-                      {showProvaPaulista && (
+                      {!isInicioAno && showProvaPaulista && (
                         <>
                           {ppDisciplinasList.map(disc => (
                             <td key={`td-pp-${disc.key}`} className="px-3.5 py-3 whitespace-nowrap text-center border-b border-slate-200/70">

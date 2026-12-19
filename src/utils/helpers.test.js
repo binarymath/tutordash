@@ -21,6 +21,9 @@ import {
   normalizeDiscKey,
   findMatchingDisciplina,
   formatTurmaDisplay,
+  formatPeriodLongLabel,
+  formatPeriodShortLabel,
+  detectAcademicCycle,
 } from './helpers';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -90,6 +93,51 @@ describe('formatBimestre', () => {
 
   it('retorna o texto original para valor desconhecido', () => {
     expect(formatBimestre('Avaliação Final')).toBe('Avaliação Final');
+  });
+
+  it('reconhece 5º Conceito e variantes (5C, 5B, Quinto Conceito, Conceito Final)', () => {
+    expect(formatBimestre('5º Conceito')).toBe('5º Conceito');
+    expect(formatBimestre('5º Bimestre')).toBe('5º Conceito');
+    expect(formatBimestre('6A-5C')).toBe('5º Conceito');
+    expect(formatBimestre('6A-5B')).toBe('5º Conceito');
+    expect(formatBimestre('6A - Conceito Final')).toBe('5º Conceito');
+    expect(formatBimestre('Conceito Final')).toBe('5º Conceito');
+    expect(formatBimestre('Quinto Conceito')).toBe('5º Conceito');
+    expect(getBimestreNum('5º Conceito')).toBe(5);
+    expect(getBimestreNum('6A-5C')).toBe(5);
+    expect(formatPeriodLongLabel('5')).toBe('5º Conceito');
+    expect(formatPeriodShortLabel('5')).toBe('5º Conc.');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// detectAcademicCycle
+// ─────────────────────────────────────────────────────────────────────────────
+describe('detectAcademicCycle', () => {
+  it('retorna modo inicio_ano quando não há conceitos nem provas', () => {
+    const cycle = detectAcademicCycle({
+      allStudents: [{ nome: 'Lucas', turma: '6A', historicoConceitos: [], historicoProvas: [] }],
+      conceitoData: [],
+      provaData: [],
+    });
+    expect(cycle.mode).toBe('inicio_ano');
+    expect(cycle.availableBimestres).toEqual([]);
+    expect(cycle.latestBimestre).toBeNull();
+  });
+
+  it('detecta progressão até o 5º Conceito e identifica o período mais recente', () => {
+    const cycle = detectAcademicCycle({
+      conceitoData: [
+        { bimestre: '1º Bimestre', notas: { Matemática: '7' } },
+        { bimestre: '5º Conceito', notas: { Matemática: '8' } },
+      ],
+      provaData: [{ bimestre: '2º Bimestre', resultado: '70%' }],
+    });
+    expect(cycle.mode).toBe('bimestral');
+    expect(cycle.availableBimestres).toEqual([1, 2, 5]);
+    expect(cycle.latestBimestre).toBe(5);
+    expect(cycle.hasConceito).toBe(true);
+    expect(cycle.hasProva).toBe(true);
   });
 });
 
@@ -614,6 +662,9 @@ describe('isStudentActive', () => {
     expect(isStudentActive('Cancelado')).toBe(false);
     expect(isStudentActive('Inativo')).toBe(false);
     expect(isStudentActive('Inativo (Sem registro no Mapão)')).toBe(false);
+    expect(isStudentActive('Não Ativo')).toBe(false);
+    expect(isStudentActive('Nao Ativo')).toBe(false);
+    expect(isStudentActive('Não Ativa')).toBe(false);
     expect(isStudentActive('Sem Matrícula')).toBe(false);
   });
 

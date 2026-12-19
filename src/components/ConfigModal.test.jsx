@@ -4,8 +4,9 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ConfigModal from './ConfigModal';
+import * as api from '../services/api';
 
 // ── Dados de teste ────────────────────────────────────────────────────────────
 
@@ -300,5 +301,74 @@ describe('ConfigModal — troca de perfil ativo', () => {
   it('exibe o campo de Planilha de Disciplinas isolado do período', () => {
     render(<ConfigModal {...defaultProps} />);
     expect(screen.getByPlaceholderText(/link planilha disciplinas/i)).toBeInTheDocument();
+  });
+});
+
+// ── Formato unificado (oculta card "2. Planilha de Anotações") ────────────────
+
+describe('ConfigModal — planilha unificada', () => {
+  it('oculta o card "2. Planilha de Anotações" quando o link de Tutoria é do formato unificado e limpa notesUrl ao salvar', async () => {
+    const unifiedUrl = 'https://docs.google.com/spreadsheets/d/1g4zBCqpBRn_gSguFpsiTAEe_H8YpILm3Yap25gQK80g/edit';
+    const inspectSpy = vi.spyOn(api, 'inspectStudentsSpreadsheetFormat').mockResolvedValue(true);
+    const isUnifiedSpy = vi.spyOn(api, 'isUnifiedStudentsUrl').mockReturnValue(false);
+
+    const saveProfile = vi.fn();
+    const profiles = {
+      EF2027: {
+        studentsUrl: unifiedUrl,
+        notesUrl: 'https://sheet.example/old-notes',
+        provaUrl: '',
+        conceitoUrl: '',
+        formLink: '',
+      },
+    };
+
+    render(
+      <ConfigModal
+        {...defaultProps}
+        activeProfile="EF2027"
+        profiles={profiles}
+        saveProfile={saveProfile}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText(/2\. planilha de anotações/i)).not.toBeInTheDocument();
+    });
+    expect(screen.getByText(/planilha unificada detectada/i)).toBeInTheDocument();
+    expect(screen.getByText('1/4 Links OK')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText(/salvar e sincronizar/i).closest('button'));
+    expect(saveProfile).toHaveBeenCalledWith('EF2027', expect.objectContaining({
+      studentsUrl: unifiedUrl,
+      notesUrl: '',
+    }));
+
+    inspectSpy.mockRestore();
+    isUnifiedSpy.mockRestore();
+  });
+
+  it('volta a exibir o card "2. Planilha de Anotações" ao trocar para um link de formato legado', async () => {
+    const unifiedUrl = 'https://docs.google.com/spreadsheets/d/UNIFIED_ONLY/edit';
+    const legacyUrl = 'https://docs.google.com/spreadsheets/d/LEGACY_SHEET/edit';
+    const isUnifiedSpy = vi.spyOn(api, 'isUnifiedStudentsUrl').mockImplementation((u) => u === unifiedUrl);
+    const inspectSpy = vi.spyOn(api, 'inspectStudentsSpreadsheetFormat').mockResolvedValue(false);
+
+    const profiles = {
+      EF2027: { studentsUrl: unifiedUrl, notesUrl: '', provaUrl: '', conceitoUrl: '', formLink: '' },
+    };
+
+    render(<ConfigModal {...defaultProps} activeProfile="EF2027" profiles={profiles} />);
+    expect(screen.queryByText(/2\. planilha de anotações/i)).not.toBeInTheDocument();
+
+    const studentsInput = screen.getByPlaceholderText(/link \(qualquer ficheiro sheets\)/i);
+    fireEvent.change(studentsInput, { target: { value: legacyUrl } });
+
+    await waitFor(() => {
+      expect(screen.getByText(/2\. planilha de anotações/i)).toBeInTheDocument();
+    });
+
+    inspectSpy.mockRestore();
+    isUnifiedSpy.mockRestore();
   });
 });

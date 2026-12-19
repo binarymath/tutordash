@@ -2,8 +2,9 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { AlertCircle, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 
-import { normalizeName, parseGrade, formatDisciplina, toScale10, getSerieFromTurma, formatTurma, resolveStudentActiveTurma, isStudentActive, getBimestreNum } from './utils/helpers';
+import { normalizeName, parseGrade, formatDisciplina, toScale10, getSerieFromTurma, formatTurma, resolveStudentActiveTurma, isStudentActive, getBimestreNum, formatPeriodLongLabel } from './utils/helpers';
 import { buildChartDataMapao, buildChartDataProva } from './utils/buildChartData';
+import { getEmbeddedNotesForUrl } from './services/api';
 import { useStudents } from './hooks/useStudents';
 import { useNotes } from './hooks/useNotes';
 import { useProvas } from './hooks/useProvas';
@@ -241,7 +242,7 @@ const App = () => {
   const [lowGradesInitialTurma,  setLowGradesInitialTurma]  = useState('Todas');
   const [lowGradesInitialTutor,  setLowGradesInitialTutor]  = useState('Todos');
   const [showTraceabilityModal, setShowTraceabilityModal] = useState(false);
-  const [traceabilityPeriod,    setTraceabilityPeriod]    = useState('3');
+  const [traceabilityPeriod,    setTraceabilityPeriod]    = useState('1');
   const [traceabilityTurma,     setTraceabilityTurma]     = useState('Todas');
 
   useEffect(() => { if (selectedStudent) setSelectedTurma(null); }, [selectedStudent]);
@@ -261,17 +262,38 @@ const App = () => {
   // Apenas passa as URLs para os hooks se o usuário já tiver dado o consentimento da LGPD
   const safeStudentsUrl   = hasLgpdConsent ? config.studentsUrl : '';
   const safeNotesUrl      = hasLgpdConsent ? config.notesUrl : '';
+  const effectiveNotesUrl = (safeNotesUrl && safeNotesUrl.trim() !== safeStudentsUrl.trim())
+    ? safeNotesUrl
+    : '';
   const safeProvaUrl      = hasLgpdConsent ? config.provaUrl : '';
   const safeConceitoUrl   = hasLgpdConsent ? config.conceitoUrl : '';
   const safeDisciplinaUrl = hasLgpdConsent ? (config.disciplinaUrl || '') : '';
   const safeItinerarioUrl = hasLgpdConsent ? (config.itinerarioUrl || '') : '';
 
   const { data: dataRaw = [], isLoading: isLoadingStudents, isFetching: isFetchingStudents, error: errorStudents } = useStudents(safeStudentsUrl);
-  const { data: annotations = [], isLoading: isLoadingNotes, isFetching: isFetchingNotes, error: errorNotes } = useNotes(safeNotesUrl);
+  const { data: annotationsFromUrl = [], isLoading: isLoadingNotes, isFetching: isFetchingNotes, error: errorNotes } = useNotes(effectiveNotesUrl);
   const { data: provaData = [], isLoading: isLoadingProvas, isFetching: isFetchingProvas, error: errorProvas } = useProvas(safeProvaUrl);
   const { data: conceitoData = [], isLoading: isLoadingConceitos, isFetching: isFetchingConceitos, error: errorConceitos } = useConceitos(safeConceitoUrl);
   const { data: disciplinaData = null, isLoading: isLoadingDisciplina, error: errorDisciplina } = useDisciplinaSheet(safeDisciplinaUrl);
   const { data: itinerarioData = [], isLoading: isLoadingItinerario, isFetching: isFetchingItinerario, error: errorItinerario } = useItinerario(safeItinerarioUrl);
+
+  const annotations = useMemo(() => {
+    if (effectiveNotesUrl) return annotationsFromUrl;
+    if (!dataRaw.length) return [];
+    return getEmbeddedNotesForUrl(safeStudentsUrl);
+  }, [effectiveNotesUrl, annotationsFromUrl, safeStudentsUrl, dataRaw]);
+
+  const tutoriaStatusByStudent = useMemo(() => {
+    const map = new Map();
+    (dataRaw || []).forEach(group => {
+      if (group?.studentStatuses) {
+        Object.entries(group.studentStatuses).forEach(([norm, status]) => {
+          if (norm && status) map.set(norm, status);
+        });
+      }
+    });
+    return map;
+  }, [dataRaw]);
 
   const data = useMemo(() => {
     // Coleta o conjunto de turmas válidas presentes no Mapão SED (se o Mapão estiver carregado)
@@ -664,22 +686,24 @@ const App = () => {
 
           // ── Status: prioridade para o bimestre mais recente ──────────────────
           const hasMapaoLoaded = conceitoData && conceitoData.length > 0;
+          const tutoriaStatus = tutoriaStatusByStudent.get(normName);
+          const defaultStatus = tutoriaStatus || (hasMapaoLoaded ? 'Ativo (Recém-Matriculado)' : 'Ativo');
           const ultimoBimNome = ultimoBimestre ? ultimoBimestre.bimestre : null;
           const situacoesUltimoBim = ultimoBimNome
             ? conceitosDoAluno
                 .filter(c => c.bimestre === ultimoBimNome)
                 .map(c => c.situacao || 'Ativo')
-            : (ultimoBimestre?.situacao ? [ultimoBimestre.situacao] : (hasMapaoLoaded ? ['Ativo (Recém-Matriculado)'] : ['Ativo']));
+            : (ultimoBimestre?.situacao ? [ultimoBimestre.situacao] : [defaultStatus]);
 
           // O status oficial no último bimestre define a situação atual do aluno
           const situacaoBaixa = situacoesUltimoBim.find(s => !isStudentActive(s));
-          const situacaoAtual = situacaoBaixa || (situacoesUltimoBim.includes('Ativo') ? 'Ativo' : (situacoesUltimoBim[0] || (hasMapaoLoaded ? 'Ativo (Recém-Matriculado)' : 'Ativo')));
+          const situacaoAtual = situacaoBaixa || (situacoesUltimoBim.includes('Ativo') ? 'Ativo' : (situacoesUltimoBim[0] || defaultStatus));
 
           // Histórico: status únicos de todos os bimestres
           const todasSituacoes = Array.from(
             new Set(conceitosDoAluno.length > 0
               ? conceitosDoAluno.map(c => c.situacao || 'Ativo')
-              : (hasMapaoLoaded ? ['Ativo (Recém-Matriculado)'] : ['Ativo'])
+              : [defaultStatus]
             )
           ).sort((a, b) => {
             if (a.includes('Ativo')) return -1;
@@ -725,7 +749,7 @@ const App = () => {
 
     });
     return list.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-  }, [data, annotations, provaData, conceitoData, itinerarioData]);
+  }, [data, annotations, provaData, conceitoData, itinerarioData, tutoriaStatusByStudent]);
 
   const studentProfile = useMemo(() => {
     if (!selectedStudent) return null;
@@ -1203,8 +1227,12 @@ const App = () => {
               <Dashboard
                 allStudents={allStudents}
                 conceitoData={conceitoData}
+                provaData={provaData}
                 itinerarioData={itinerarioData}
+                hasConceitoUrl={!!config.conceitoUrl}
+                hasProvaUrl={!!config.provaUrl}
                 hasItinerarioUrl={!!config.itinerarioUrl}
+                onOpenSettings={() => setShowSettings(true)}
                 sortedData={sortedData}
                 filterMode={filterMode}
                 setFilterMode={setFilterMode}
@@ -1223,10 +1251,10 @@ const App = () => {
                 rankingStudents={rankingStudents}
                 filterLabel={filterLabel}
                 onOpenLowGradesReport={(bim, turma, tutor) => {
-                  if (bim === '1') setLowGradesInitialPeriod('1º Bimestre');
-                  else if (bim === '2') setLowGradesInitialPeriod('2º Bimestre');
-                  else if (bim === '3') setLowGradesInitialPeriod('3º Bimestre');
-                  else setLowGradesInitialPeriod('Média Geral');
+                  const mapped = ['1', '2', '3', '4', '5'].includes(String(bim))
+                    ? formatPeriodLongLabel(bim)
+                    : 'Média Geral';
+                  setLowGradesInitialPeriod(mapped);
 
                   let targetTurma = turma;
                   if (!targetTurma || targetTurma === 'Todas') {
@@ -1247,7 +1275,7 @@ const App = () => {
                   setShowLowGradesModal(true);
                 }}
                 onOpenTraceability={(bim, turma) => {
-                  setTraceabilityPeriod(bim || '3');
+                  setTraceabilityPeriod(bim || '1');
                   let targetTurma = turma;
                   if (!targetTurma || targetTurma === 'Todas') {
                     if (filterMode === 'turma' && selectedValue && selectedValue !== 'Todos') {
