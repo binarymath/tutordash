@@ -175,6 +175,231 @@ const excelSerialToDate = (value) => {
 
 
 
+const isClassTabName = (sheetName) => /^\d+\s*[A-Za-z]$/.test(String(sheetName || '').trim());
+
+const isResponsesTabName = (sheetName) =>
+  /^RESPOSTAS\s*[-–]\s*\d+\s*[A-Z]$/.test(normalizeHeader(sheetName));
+
+const isSystemTechnicalTabName = (sheetName) => {
+  const token = normalizeHeaderToken(sheetName);
+  return (
+    token === '_CONFIG' ||
+    token === 'CONFIG' ||
+    token === 'LOG_EXCLUSOES' ||
+    token === 'LOGEXCLUSOES' ||
+    token === 'ANOTACOES' ||
+    isResponsesTabName(sheetName)
+  );
+};
+
+const isTutorColumnHeader = (token) =>
+  token === 'TUTOR' ||
+  token === 'TUTORA' ||
+  token.includes('PROFESSOR') ||
+  token.includes('DOCENTE') ||
+  (token.includes('TUTOR') && !token.includes('TUTORAD'));
+
+const isStudentColumnHeader = (token) =>
+  token === 'ALUNO' ||
+  token === 'ALUNOS' ||
+  token === 'NOME' ||
+  token === 'ESTUDANTE' ||
+  token === 'TUTORADO' ||
+  token.includes('NOMEDOALUNO') ||
+  token.includes('ALUNO') ||
+  token.includes('ESTUDANTE') ||
+  (token.includes('TUTORADO') && !token.includes('QUANTIDADE'));
+
+const isStatusColumnHeader = (token) =>
+  token === 'STATUS' || token === 'SITUACAO' || token === 'CONDICAO';
+
+const isTutoriaRosterSheet = (ws, XLSX) => {
+  if (!ws) return false;
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1 });
+  if (!rows || rows.length <= 1) return false;
+
+  for (let r = 0; r < Math.min(rows.length, 5); r++) {
+    const tokens = (rows[r] || []).map(normalizeHeaderToken);
+    const hasTurma = tokens.some(h => h.includes('TURMA') || h.includes('SERIE') || h.includes('CLASSE'));
+    const hasTutor = tokens.some(isTutorColumnHeader);
+    const hasStudent = tokens.some(isStudentColumnHeader);
+    const looksLikeTutorSummary =
+      tokens.some(h => h.includes('QUANTIDADE') || h === 'LIMITE' || h.includes('EMAIL')) &&
+      !hasTurma &&
+      !hasTutor;
+
+    if (looksLikeTutorSummary) return false;
+    if ((hasTurma && hasStudent) || (hasTurma && hasTutor) || (hasStudent && hasTutor)) {
+      return true;
+    }
+  }
+  return false;
+};
+
+const getInactiveTurmasFromConfig = (wb, XLSX) => {
+  const inactive = new Set();
+  const configName = (wb.SheetNames || []).find(sn => {
+    const token = normalizeHeaderToken(sn);
+    return token === '_CONFIG' || token === 'CONFIG';
+  });
+  if (!configName || !wb.Sheets?.[configName]) return inactive;
+
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets[configName], { header: 1 });
+  if (!rows || rows.length <= 1) return inactive;
+
+  const header = (rows[0] || []).map(normalizeHeaderToken);
+  const turmaCol = header.findIndex(h => h === 'TURMA' || h.includes('TURMA'));
+  const ativaCol = header.findIndex(h => h === 'ATIVA' || h === 'ATIVO' || h === 'STATUS');
+  if (turmaCol === -1 || ativaCol === -1) return inactive;
+
+  rows.slice(1).forEach(row => {
+    const turmaVal = sanitizeCellText(row?.[turmaCol]);
+    const ativaVal = normalizeHeaderToken(row?.[ativaCol]);
+    if (!turmaVal) return;
+    if (['NAO', 'N', 'FALSE', '0', 'INATIVA', 'INATIVO', 'NAOATIVO', 'NAOATIVA'].includes(ativaVal)) {
+      inactive.add(formatTurma(turmaVal));
+    }
+  });
+  return inactive;
+};
+
+// Cache em memória de sessão para anotações embutidas e detecção do formato unificado
+// (ex: abas de turma "6A"/"6B" + abas "Respostas - 6A" ou "Anotações" na mesma planilha).
+const embeddedNotesByUrl = new Map();
+const unifiedWorkbookByUrl = new Map();
+
+export const getEmbeddedNotesForUrl = (url) => {
+  if (!url) return [];
+  return embeddedNotesByUrl.get(String(url).trim()) || [];
+};
+
+export const isUnifiedStudentsUrl = (url) => {
+  if (!url) return false;
+  return unifiedWorkbookByUrl.get(String(url).trim()) === true;
+};
+
+export const isUnifiedTutoriaWorkbook = (wb, XLSX) => {
+  if (!wb || !Array.isArray(wb.SheetNames)) return false;
+
+  const hasClassTabs = wb.SheetNames.some(isClassTabName);
+  if (!hasClassTabs) return false;
+
+  const hasNoteTabs = wb.SheetNames.some(
+    sn => isResponsesTabName(sn) || normalizeHeaderToken(sn) === 'ANOTACOES'
+  );
+  if (!hasNoteTabs) return false;
+
+  const baseNames = ['tutoria', 'tutores', 'base'];
+  const exactBaseSheet = wb.SheetNames.find(sn => baseNames.includes(sn.toLowerCase().trim()));
+  const baseSheetIsRoster = exactBaseSheet ? isTutoriaRosterSheet(wb.Sheets[exactBaseSheet], XLSX) : false;
+
+  return !baseSheetIsRoster;
+};
+
+export const inspectStudentsSpreadsheetFormat = async (url) => {
+  if (!url) return false;
+  const cleanUrl = String(url).trim();
+  if (!cleanUrl) return false;
+
+  if (unifiedWorkbookByUrl.has(cleanUrl)) {
+    return unifiedWorkbookByUrl.get(cleanUrl);
+  }
+
+  const idMatch = cleanUrl.match(/\/d\/([^/\s]+)/);
+  if (!idMatch) return false;
+
+  try {
+    const cleanId = idMatch[1].replace(/\s+/g, '');
+    const fetchUrl = `https://docs.google.com/spreadsheets/d/${cleanId}/export?format=xlsx`;
+    const proxyUrl = '/api/proxy?url=' + encodeURIComponent(fetchUrl);
+    const res = await fetch(proxyUrl);
+    if (!res.ok) return false;
+
+    const arrayBuffer = await res.arrayBuffer();
+    const XLSX = await getXLSX();
+    const wb = XLSX.read(arrayBuffer, { type: 'array' });
+
+    const isUnified = isUnifiedTutoriaWorkbook(wb, XLSX);
+    unifiedWorkbookByUrl.set(cleanUrl, isUnified);
+
+    if (isUnified) {
+      const embeddedNotes = extractNotesFromWorkbook(wb, XLSX);
+      if (embeddedNotes.length > 0) {
+        embeddedNotesByUrl.set(cleanUrl, embeddedNotes);
+      } else {
+        embeddedNotesByUrl.delete(cleanUrl);
+      }
+    }
+
+    return isUnified;
+  } catch {
+    return false;
+  }
+};
+
+export const parsePlanilhaTurmaAba = (rows, sheetName) => {
+  if (!Array.isArray(rows) || rows.length <= 1) return [];
+
+  let headerRowIdx = 0;
+  for (let r = 0; r < Math.min(rows.length, 6); r++) {
+    const tokens = (rows[r] || []).map(normalizeHeaderToken);
+    if (tokens.some(isStudentColumnHeader) && tokens.some(isTutorColumnHeader)) {
+      headerRowIdx = r;
+      break;
+    }
+  }
+
+  const header = (rows[headerRowIdx] || []).map(normalizeHeaderToken);
+  const alunoCol = header.findIndex(isStudentColumnHeader);
+  const tutorCol = header.findIndex(isTutorColumnHeader);
+  const statusCol = header.findIndex(isStatusColumnHeader);
+
+  if (alunoCol === -1 || tutorCol === -1) return [];
+
+  const turma = formatTurma(sheetName) || String(sheetName || '').trim() || 'Sem Turma';
+  const grupos = new Map();
+
+  rows.slice(headerRowIdx + 1).forEach((row) => {
+    let aluno = sanitizeCellText(row?.[alunoCol]);
+
+    // Se a coluna de aluno apontou para número (nº chamada) e a próxima coluna tem o nome
+    if (/^\d+$/.test(aluno) && row?.[alunoCol + 1]) {
+      const nextVal = sanitizeCellText(row[alunoCol + 1]);
+      if (nextVal && !/^\d+$/.test(nextVal)) {
+        aluno = nextVal;
+      }
+    }
+
+    if (!aluno) return;
+    const normUpper = aluno.toUpperCase();
+    if (['ALUNO', 'ALUNOS', 'NOME', 'NOME DO ALUNO', 'TUTORADO', 'ESTUDANTE'].includes(normUpper)) return;
+
+    const tutor = sanitizeCellText(row?.[tutorCol]) || 'Sem Tutor';
+    const status = statusCol !== -1 ? sanitizeCellText(row?.[statusCol]) : '';
+
+    const key = `${turma}__${tutor}`;
+    if (!grupos.has(key)) {
+      grupos.set(key, { turma, tutor, tutorados: [], studentStatuses: {} });
+    }
+
+    const grupo = grupos.get(key);
+    if (!grupo.tutorados.includes(aluno)) {
+      grupo.tutorados.push(aluno);
+    }
+    if (status) {
+      grupo.studentStatuses[normalizeName(aluno)] = status;
+    }
+  });
+
+  return Array.from(grupos.values()).map((item, idx) => ({
+    id: idx,
+    turma: item.turma,
+    tutor: item.tutor,
+    tutorados: item.tutorados,
+    ...(Object.keys(item.studentStatuses).length > 0 ? { studentStatuses: item.studentStatuses } : {})
+  }));
+};
+
 export const parsePlanilhaTutoriaMedio = (csvArray, colIndices = {}) => {
   const grupos = new Map();
   let lastTurma = '';
@@ -184,7 +409,7 @@ export const parsePlanilhaTutoriaMedio = (csvArray, colIndices = {}) => {
     const rowHeaders = (csvArray[r] || []).map(normalizeHeaderToken);
     if (
       rowHeaders.some(h => h.includes('TURMA') || h.includes('SERIE') || h.includes('CLASSE')) &&
-      rowHeaders.some(h => h.includes('TUTORADO') || h.includes('ALUNO') || h.includes('ESTUDANTE') || h === 'NOME' || h.includes('NOMEDOALUNO'))
+      rowHeaders.some(isStudentColumnHeader)
     ) {
       headerRowIdx = r;
       break;
@@ -193,8 +418,9 @@ export const parsePlanilhaTutoriaMedio = (csvArray, colIndices = {}) => {
 
   const header = (csvArray[headerRowIdx] || []).map(normalizeHeaderToken);
   let turmaCol = colIndices.turmaCol ?? header.findIndex(h => h.includes('TURMA') || h.includes('SERIE') || h.includes('CLASSE'));
-  let tutorCol = colIndices.tutorCol ?? header.findIndex(h => h.includes('TUTOR') || h.includes('PROFESSOR') || h.includes('DOCENTE'));
-  let alunoCol = colIndices.alunoCol ?? header.findIndex(h => h.includes('TUTORADO') || h.includes('ALUNO') || h.includes('ESTUDANTE') || h === 'NOME' || h.includes('NOMEDOALUNO'));
+  let tutorCol = colIndices.tutorCol ?? header.findIndex(isTutorColumnHeader);
+  let alunoCol = colIndices.alunoCol ?? header.findIndex(isStudentColumnHeader);
+  const statusCol = colIndices.statusCol ?? header.findIndex(isStatusColumnHeader);
 
   if (turmaCol === -1) turmaCol = 0;
   if (tutorCol === -1) tutorCol = 1;
@@ -220,17 +446,21 @@ export const parsePlanilhaTutoriaMedio = (csvArray, colIndices = {}) => {
 
     const turma = turmaRaw || lastTurma || 'Sem Turma';
     const tutor = tutorRaw || 'Sem Tutor';
+    const status = statusCol !== -1 ? sanitizeCellText(row?.[statusCol]) : '';
 
     if (turmaRaw) lastTurma = turmaRaw;
 
     const key = `${formatTurma(turma)}__${tutor}`;
     if (!grupos.has(key)) {
-      grupos.set(key, { turma: formatTurma(turma), tutor, tutorados: [] });
+      grupos.set(key, { turma: formatTurma(turma), tutor, tutorados: [], studentStatuses: {} });
     }
 
     const grupo = grupos.get(key);
     if (!grupo.tutorados.includes(tutorado)) {
       grupo.tutorados.push(tutorado);
+    }
+    if (status) {
+      grupo.studentStatuses[normalizeName(tutorado)] = status;
     }
   });
 
@@ -238,8 +468,116 @@ export const parsePlanilhaTutoriaMedio = (csvArray, colIndices = {}) => {
     id: idx,
     turma: item.turma,
     tutor: item.tutor,
-    tutorados: item.tutorados
+    tutorados: item.tutorados,
+    ...(Object.keys(item.studentStatuses).length > 0 ? { studentStatuses: item.studentStatuses } : {})
   }));
+};
+
+const parseNotesRows = (notesArray, sourceTag = '') => {
+  if (!Array.isArray(notesArray) || notesArray.length <= 1) return [];
+
+  const headers = notesArray[0] || [];
+  const normalizedHeaders = headers.map(normalizeHeader);
+  const headerTokens = headers.map(normalizeHeaderToken);
+
+  const dateIdx = normalizedHeaders.findIndex(h => h.includes('CARIMBO') || h.includes('DATA'));
+  const finalDateIdx = dateIdx !== -1 ? dateIdx : 0;
+
+  // Encontra a coluna "Turma" para saber de onde os nomes começam no layout legado
+  const turmaIdx = normalizedHeaders.findIndex(h => h.includes('TURMA'));
+  const offset = (turmaIdx !== -1 && turmaIdx > 1) ? (turmaIdx - 1) : 0;
+
+  let tipoIdx = normalizedHeaders.findIndex(h =>
+    ['TIPO', 'SESSAO', 'MOTIVO', 'ASSUNTO'].some(kw => h.includes(kw))
+  );
+  if (tipoIdx === -1) tipoIdx = 19 + offset;
+
+  let teacherIdx = normalizedHeaders.findIndex(h =>
+    ['FEITA POR', 'FEITO POR', 'AUTOR', 'PROFESSOR', 'TUTOR', 'EDUCADOR', 'RESPONSAVEL'].some(kw => h.includes(kw))
+  );
+  if (teacherIdx === -1) teacherIdx = 18 + offset;
+
+  // Ignora "Tipo de anotação", "Esta anotação foi feita por:" e colunas técnicas ao buscar o texto da anotação
+  const noteIdx = normalizedHeaders.findIndex((h, idx) => {
+    if (!h || idx === tipoIdx || idx === teacherIdx) return false;
+    if (h.includes('TIPO') || h.includes('FEITA POR') || h.includes('FEITO POR') || h.includes('ID_RESPOSTA') || h.includes('HASH')) {
+      return false;
+    }
+    return ['ESCREVA', 'ANOTACAO', 'OBS', 'TEXTO', 'OCORRENCIA', 'NOTA'].some(kw => h.includes(kw));
+  });
+
+  const idIdx = headerTokens.findIndex(t => t === '_ID_RESPOSTA' || t === 'ID_RESPOSTA' || t === 'IDRESPOSTA');
+
+  // Layout novo: colunas explícitas "Aluno" ou "Nome - 6A", "Nome - 6B", etc.
+  const explicitStudentCols = normalizedHeaders.reduce((acc, h, idx) => {
+    if (
+      h === 'ALUNO' ||
+      h === 'ESTUDANTE' ||
+      h === 'TUTORADO' ||
+      /^NOME\s*[-–]/.test(h)
+    ) {
+      acc.push(idx);
+    }
+    return acc;
+  }, []);
+
+  // Fallback legado: nomes dos alunos entre Turma e a primeira coluna conhecida
+  const nameStart = turmaIdx !== -1 ? turmaIdx + 1 : (2 + offset);
+  const knownCols = [teacherIdx, tipoIdx, noteIdx].filter(idx => idx > nameStart);
+  const nameEnd = knownCols.length > 0 ? Math.min(...knownCols) : (18 + offset);
+
+  return notesArray.slice(1).map((row, rowIdx) => {
+    const teacherRaw = row?.[teacherIdx] ? String(row[teacherIdx]).trim() : '';
+    const tipoAnotacaoRaw = row?.[tipoIdx] ? String(row[tipoIdx]).trim() : '';
+    const studentNameRaw = explicitStudentCols.length > 0
+      ? (explicitStudentCols.map(c => row?.[c]).find(name => name && String(name).trim() !== '') || '')
+      : (row?.slice(nameStart, nameEnd).find(name => name && String(name).trim() !== '') || '');
+    const idRaw = idIdx !== -1 && row?.[idIdx] ? String(row[idIdx]).trim() : '';
+
+    return {
+      id: idRaw || `${sourceTag ? `${sourceTag}-` : ''}${rowIdx}-${Math.random()}`,
+      displayDate: excelSerialToDate(row?.[finalDateIdx]),
+      studentName: studentNameRaw ? String(studentNameRaw).trim() : '',
+      normalizedName: normalizeName(studentNameRaw ? String(studentNameRaw).trim() : ''),
+      teacher: teacherRaw || 'Prof Desconhecido',
+      note: noteIdx !== -1 && row?.[noteIdx] ? String(row[noteIdx]) : '',
+      tipoSessao: tipoAnotacaoRaw
+    };
+  }).filter(n => n.studentName);
+};
+
+export const extractNotesFromWorkbook = (wb, XLSX) => {
+  if (!wb || !Array.isArray(wb.SheetNames)) return [];
+
+  const responseSheets = wb.SheetNames.filter(isResponsesTabName);
+  const anotacoesSheet = wb.SheetNames.find(sn => normalizeHeaderToken(sn) === 'ANOTACOES');
+
+  const collected = [];
+  const seenIds = new Set();
+
+  const appendUnique = (items) => {
+    items.forEach(item => {
+      if (item.id && !item.id.includes('-0.')) {
+        if (seenIds.has(item.id)) return;
+        seenIds.add(item.id);
+      }
+      collected.push(item);
+    });
+  };
+
+  if (responseSheets.length > 0) {
+    responseSheets.forEach(sheetName => {
+      const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1 });
+      appendUnique(parseNotesRows(rows, sheetName));
+    });
+  }
+
+  if (collected.length === 0 && anotacoesSheet) {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[anotacoesSheet], { header: 1 });
+    appendUnique(parseNotesRows(rows, anotacoesSheet));
+  }
+
+  return collected.reverse();
 };
 
 
@@ -263,9 +601,35 @@ export const fetchStudents = async (url) => {
     const XLSX = await getXLSX();
     const wb = XLSX.read(arrayBuffer, { type: 'array' });
 
+    const isUnified = isUnifiedTutoriaWorkbook(wb, XLSX);
+    unifiedWorkbookByUrl.set(cleanUrl, isUnified);
+
+    // Extrai eventuais anotações embutidas (Respostas - <Turma> / Anotações) sem requisição extra
+    const embeddedNotes = extractNotesFromWorkbook(wb, XLSX);
+    if (embeddedNotes.length > 0) {
+      embeddedNotesByUrl.set(cleanUrl, embeddedNotes);
+    } else {
+      embeddedNotesByUrl.delete(cleanUrl);
+    }
+
+    const inactiveTurmas = getInactiveTurmasFromConfig(wb, XLSX);
+    const classTabSheets = wb.SheetNames.filter(
+      sn => isClassTabName(sn) && !inactiveTurmas.has(formatTurma(sn))
+    );
+
     const baseNames = ['tutoria', 'tutores', 'base'];
     const exactBaseSheet = wb.SheetNames.find(sn => baseNames.includes(sn.toLowerCase().trim()));
-    const sheetsToProcess = exactBaseSheet ? [exactBaseSheet] : wb.SheetNames;
+    const baseSheetIsRoster = exactBaseSheet ? isTutoriaRosterSheet(wb.Sheets[exactBaseSheet], XLSX) : false;
+
+    let sheetsToProcess;
+    if (classTabSheets.length > 0 && !baseSheetIsRoster) {
+      // Modelo novo multi-abas: uma aba por turma (ex: 6A, 6B, 7A...) e aba Tutores como cadastro/resumo
+      sheetsToProcess = classTabSheets;
+    } else if (exactBaseSheet) {
+      sheetsToProcess = [exactBaseSheet];
+    } else {
+      sheetsToProcess = wb.SheetNames.filter(sn => !isSystemTechnicalTabName(sn));
+    }
 
     const allGruposMap = new Map(); // key: "turma__tutor"
 
@@ -279,8 +643,8 @@ export const fetchStudents = async (url) => {
         const rowTokens = (alunosArray[r] || []).map(normalizeHeaderToken);
         if (
           rowTokens.some(h => h.includes('TURMA') || h.includes('SERIE') || h.includes('CLASSE')) ||
-          rowTokens.some(h => h.includes('TUTOR') || h.includes('PROFESSOR')) ||
-          rowTokens.some(h => h.includes('ALUNO') || h.includes('TUTORADO') || h === 'NOME')
+          rowTokens.some(isTutorColumnHeader) ||
+          rowTokens.some(isStudentColumnHeader)
         ) {
           headerIdx = r;
           break;
@@ -289,48 +653,52 @@ export const fetchStudents = async (url) => {
 
       const header = alunosArray[headerIdx] || [];
       const normalizedHeader = header.map(normalizeHeaderToken);
-      const hasStudentCol = normalizedHeader.some(h => 
-        h.includes('TUTORADO') || h.includes('ALUNO') || h.includes('ESTUDANTE') || h === 'NOME' || h.includes('NOMEDOALUNO')
-      );
+      const hasStudentCol = normalizedHeader.some(isStudentColumnHeader);
       const hasTurmaCol = normalizedHeader.some(h => h.includes('TURMA') || h.includes('SERIE') || h.includes('CLASSE'));
-      const isFormatoMedio =
-        (normalizedHeader.includes('TURMA') && normalizedHeader.includes('TUTOR') && normalizedHeader.includes('TUTORADO')) ||
-        (hasTurmaCol && hasStudentCol);
+      const hasTutorCol = normalizedHeader.some(isTutorColumnHeader);
 
-      const parsedSheetGrupos = isFormatoMedio
-        ? parsePlanilhaTutoriaMedio(alunosArray.slice(headerIdx))
-        : (() => {
-            const tTurmaIdx = header.findIndex(h => h && String(h).toLowerCase().includes('turma'));
-            const tTutorIdx = header.findIndex(h => h && ['tutor', 'professor'].some(kw => String(h).toLowerCase().includes(kw)));
-            
-            const colTurma = tTurmaIdx !== -1 ? tTurmaIdx : 1;
-            const colTutor = tTutorIdx !== -1 ? tTutorIdx : 16;
-            
-            return alunosArray.slice(headerIdx + 1).map((row, idx) => {
-              const startName = colTurma + 1;
-              const endName = colTutor;
-              const tutoradosRaw = row.slice(startName, endName) || [];
-              const tutorados = tutoradosRaw
-                .map(sanitizeCellText)
-                .filter(t => t !== "" && !['ALUNO', 'NOME', 'SITUAÇÃO'].includes(t.toUpperCase()));
-              
-              const turmaSanitized = sanitizeCellText(row[colTurma]);
-              const turmaRaw = turmaSanitized ? formatTurma(turmaSanitized) : formatTurma(sheetName);
-              const tutorRaw = sanitizeCellText(row[colTutor]);
-              
-              return {
-                id: idx,
-                turma: turmaRaw || 'Sem Turma',
-                tutorados,
-                tutor: tutorRaw || 'Não Atribuído'
-              };
-            }).filter(item => item.tutorados.length > 0);
-          })();
+      const isFormatoMedio =
+        (normalizedHeader.includes('TURMA') && hasTutorCol && normalizedHeader.includes('TUTORADO')) ||
+        (hasTurmaCol && hasStudentCol);
+      const isFormatoTurmaPorAba = !hasTurmaCol && hasStudentCol && hasTutorCol;
+
+      let parsedSheetGrupos;
+      if (isFormatoTurmaPorAba) {
+        parsedSheetGrupos = parsePlanilhaTurmaAba(alunosArray.slice(headerIdx), sheetName);
+      } else if (isFormatoMedio) {
+        parsedSheetGrupos = parsePlanilhaTutoriaMedio(alunosArray.slice(headerIdx));
+      } else {
+        const tTurmaIdx = header.findIndex(h => h && String(h).toLowerCase().includes('turma'));
+        const tTutorIdx = header.findIndex(h => h && ['tutor', 'professor'].some(kw => String(h).toLowerCase().includes(kw)));
+
+        const colTurma = tTurmaIdx !== -1 ? tTurmaIdx : 1;
+        const colTutor = tTutorIdx !== -1 ? tTutorIdx : 16;
+
+        parsedSheetGrupos = alunosArray.slice(headerIdx + 1).map((row, idx) => {
+          const startName = colTurma + 1;
+          const endName = colTutor;
+          const tutoradosRaw = row.slice(startName, endName) || [];
+          const tutorados = tutoradosRaw
+            .map(sanitizeCellText)
+            .filter(t => t !== "" && !['ALUNO', 'NOME', 'SITUAÇÃO'].includes(t.toUpperCase()));
+
+          const turmaSanitized = sanitizeCellText(row[colTurma]);
+          const turmaRaw = turmaSanitized ? formatTurma(turmaSanitized) : formatTurma(sheetName);
+          const tutorRaw = sanitizeCellText(row[colTutor]);
+
+          return {
+            id: idx,
+            turma: turmaRaw || 'Sem Turma',
+            tutorados,
+            tutor: tutorRaw || 'Não Atribuído'
+          };
+        }).filter(item => item.tutorados.length > 0);
+      }
 
       parsedSheetGrupos.forEach(g => {
         const key = `${formatTurma(g.turma)}__${g.tutor}`;
         if (!allGruposMap.has(key)) {
-          allGruposMap.set(key, { turma: formatTurma(g.turma), tutor: g.tutor, tutorados: [] });
+          allGruposMap.set(key, { turma: formatTurma(g.turma), tutor: g.tutor, tutorados: [], studentStatuses: {} });
         }
         const existing = allGruposMap.get(key);
         g.tutorados.forEach(nome => {
@@ -338,6 +706,9 @@ export const fetchStudents = async (url) => {
             existing.tutorados.push(nome);
           }
         });
+        if (g.studentStatuses) {
+          Object.assign(existing.studentStatuses, g.studentStatuses);
+        }
       });
     }
 
@@ -345,7 +716,8 @@ export const fetchStudents = async (url) => {
       id: idx,
       turma: g.turma,
       tutor: g.tutor,
-      tutorados: g.tutorados
+      tutorados: g.tutorados,
+      ...(Object.keys(g.studentStatuses).length > 0 ? { studentStatuses: g.studentStatuses } : {})
     }));
 
     if (formattedAlunos.length === 0) throw new Error("Nenhum dado válido de tutoria encontrado.");
@@ -360,52 +732,48 @@ export const fetchStudents = async (url) => {
 
 export const fetchNotes = async (url) => {
   if (!url) return [];
-  const notesArray = await fetchAndParseCSV(url);
-  if (notesArray.length > 1) {
-    const headers = notesArray[0] || [];
-    const noteIdx = headers.findIndex(h =>
-      h && ['nota', 'obs', 'texto', 'ocorrência', 'anotação'].some(kw => String(h).toLowerCase().includes(kw))
-    );
 
-    // Encontra a coluna "Turma" para saber de onde os nomes começam
-    const turmaIdx = headers.findIndex(h => h && String(h).toLowerCase().includes('turma'));
-    const offset = (turmaIdx !== -1 && turmaIdx > 1) ? (turmaIdx - 1) : 0;
+  const cleanUrl = url.trim();
+  const idMatch = cleanUrl.match(/\/d\/([^/\s]+)/);
+  const hasGid = /[#&?]gid=([0-9]+)/.test(cleanUrl);
 
-    // Encontra colunas de Professor e Tipo de forma dinâmica, com fallback pro offset
-    let teacherIdx = headers.findIndex(h => 
-      h && ['professor', 'tutor', 'educador', 'responsável'].some(kw => String(h).toLowerCase().includes(kw))
-    );
-    if (teacherIdx === -1) teacherIdx = 18 + offset;
+  // Para URLs Google Sheets sem gid específico, baixa em XLSX para suportar
+  // o modelo novo multi-abas ("Respostas - 6A", "Respostas - 6B", "Anotações")
+  if (idMatch && !hasGid) {
+    const cleanId = idMatch[1].replace(/\s+/g, '');
+    const fetchUrl = `https://docs.google.com/spreadsheets/d/${cleanId}/export?format=xlsx`;
+    const proxyUrl = '/api/proxy?url=' + encodeURIComponent(fetchUrl);
 
-    let tipoIdx = headers.findIndex(h => 
-      h && ['tipo', 'sessão', 'motivo', 'assunto'].some(kw => String(h).toLowerCase().includes(kw))
-    );
-    if (tipoIdx === -1) tipoIdx = 19 + offset;
+    try {
+      const res = await fetch(proxyUrl);
+      if (!res.ok) {
+        throw new Error(`Proxy respondeu com status ${res.status} para: ${fetchUrl}`);
+      }
+      const arrayBuffer = await res.arrayBuffer();
+      const XLSX = await getXLSX();
+      const wb = XLSX.read(arrayBuffer, { type: 'array' });
 
-    // Os nomes dos alunos começam logo após a coluna da Turma
-    const nameStart = turmaIdx !== -1 ? turmaIdx + 1 : (2 + offset);
-    
-    // O final do intervalo de nomes é antes da primeira coluna conhecida (Professor, Tipo, ou Anotação)
-    const knownCols = [teacherIdx, tipoIdx, noteIdx].filter(idx => idx > nameStart);
-    const nameEnd = knownCols.length > 0 ? Math.min(...knownCols) : (18 + offset);
+      const hasStructuredNoteSheets = (wb.SheetNames || []).some(
+        sn => isResponsesTabName(sn) || normalizeHeaderToken(sn) === 'ANOTACOES'
+      );
+      if (hasStructuredNoteSheets) {
+        return extractNotesFromWorkbook(wb, XLSX);
+      }
 
-    const parsedNotes = notesArray.slice(1).map(row => {
-      const teacherRaw       = row[teacherIdx] ? String(row[teacherIdx]).trim() : '';
-      const tipoAnotacaoRaw  = row[tipoIdx] ? String(row[tipoIdx]).trim() : '';
-      const studentNameRaw   = row.slice(nameStart, nameEnd).find(name => name && String(name).trim() !== '') || '';
-      return {
-        id: Math.random().toString(),
-        displayDate: excelSerialToDate(row[0]),
-        studentName: studentNameRaw ? String(studentNameRaw).trim() : '',
-        normalizedName: normalizeName(studentNameRaw ? String(studentNameRaw).trim() : ''),
-        teacher: teacherRaw || 'Prof Desconhecido',
-        note: noteIdx !== -1 && row[noteIdx] ? String(row[noteIdx]) : '',
-        tipoSessao: tipoAnotacaoRaw
-      };
-    }).filter(n => n.studentName);
-    return parsedNotes.reverse();
+      const firstSheet = wb.SheetNames?.[0];
+      if (!firstSheet) return [];
+      const notesArray = XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], { header: 1 });
+      return parseNotesRows(notesArray).reverse();
+    } catch (error) {
+      console.error('[fetchNotes] Falhou:', error.message);
+      throw new Error(
+        'Não foi possível carregar a planilha. Verifique se o link está correto e se a planilha está pública.'
+      );
+    }
   }
-  return [];
+
+  const notesArray = await fetchAndParseCSV(url);
+  return parseNotesRows(notesArray).reverse();
 };
 
 export const fetchProvas = async (url) => {
@@ -551,8 +919,8 @@ export const fetchConceitos = async (url) => {
     let turmaPlanilha = '';
     let bimestreRaw   = '';
 
-    // Suporte ao padrão Turma-Bimestre (ex: "1A-1B", "3E-3B", "7A_2B", "1A - 1º Bi", "3E - 3º Bimestre")
-    const bimMatch = nomeDaGuia.match(/^(.+?)[-_\s]+([1-4]\s*(?:º|o|ª|b\b|bim|bime|bimestre).*)$/i);
+    // Suporte ao padrão Turma-Bimestre / 5º Conceito (ex: "1A-1B", "3E-3B", "6A-5C", "6A - Conceito Final")
+    const bimMatch = nomeDaGuia.match(/^(.+?)[-_\s]+((?:[1-5]\s*(?:º|o|ª|b\b|bim|bime|bimestre|c\b|conc|conceito)|quinto|conceito\s*final|fechamento\s*final|conselho\s*final|cf\b).*)$/i);
     if (bimMatch) {
       turmaPlanilha = formatTurma(bimMatch[1].trim());
       bimestreRaw = formatBimestre(bimMatch[2].trim());
@@ -913,17 +1281,19 @@ export const fetchDisciplinaSheet = async (url) => {
       const snLower = sheetName.trim().toLowerCase();
       if (snLower === 'tutoria' || snLower === 'tutores' || snLower === 'base') return;
 
-      // Extrai Turma e Bimestre pelo nome da aba (ex: "6A-1B", "7B-2Bim", "6A_1B")
-      // O bimestre é identificado pelo primeiro dígito (1-4) após o separador,
-      // tolerando erros de digitação como "6A-3C".
+      // Extrai Turma e Bimestre / 5º Conceito pelo nome da aba (ex: "6A-1B", "7B-2Bim", "6A-5C", "6A - Conceito Final")
       let turma = '';
       let bimestre = '';
       const sepMatch = sheetName.match(/^(.+?)[-_\s]+(.+)$/);
       if (sepMatch) {
         turma = formatTurma(sepMatch[1].trim());
         const bimRaw = sepMatch[2].trim();
-        const digit = bimRaw.match(/[1-4]/);
-        bimestre = digit ? `${digit[0]}º Bimestre` : formatBimestre(bimRaw);
+        const digit = bimRaw.match(/[1-5]/);
+        if (digit) {
+          bimestre = digit[0] === '5' ? '5º Conceito' : `${digit[0]}º Bimestre`;
+        } else {
+          bimestre = formatBimestre(bimRaw);
+        }
       } else {
         turma = formatTurma(sheetName);
         bimestre = formatBimestre(sheetName);

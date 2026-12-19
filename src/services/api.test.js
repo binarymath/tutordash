@@ -17,9 +17,13 @@ vi.mock('xlsx', () => {
 });
 
 import {
+  parsePlanilhaTurmaAba,
   parsePlanilhaTutoriaMedio,
   fetchStudents,
   fetchNotes,
+  getEmbeddedNotesForUrl,
+  isUnifiedStudentsUrl,
+  inspectStudentsSpreadsheetFormat,
   fetchProvas,
   fetchConceitos,
   fetchItinerario,
@@ -241,6 +245,144 @@ describe('fetchStudents', () => {
     await expect(fetchStudents('https://docs.google.com/spreadsheets/d/EMPTY/edit'))
       .rejects.toThrow();
   });
+
+  it('processa modelo novo multi-abas por turma (6A, 6B) ignorando Tutores (resumo), _CONFIG, Anotações e LOG_EXCLUSOES', async () => {
+    mockFetch();
+    const sheetsData = {
+      'Anotações': [
+        ['Carimbo de data/hora', 'Endereço de e-mail', 'Selecione a Turma', 'Tipo de anotação', 'Nome - 6A', 'Escreva sua anotação.', 'Esta anotação foi feita por: ', 'Nome - 6B', '_ID_RESPOSTA', '_HASH_LINHA'],
+      ],
+      '_CONFIG': [
+        ['Turma', 'Ativa', 'FormItemId', 'UltimaSync'],
+        ['6A', 'SIM', '111', '12/19/2026'],
+        ['6B', 'SIM', '222', '12/19/2026'],
+        ['7A', 'NÃO', '333', '12/19/2026'],
+      ],
+      'Tutores': [
+        ['Nome', 'Quantidade de tutorado', 'Limite', 'Endereço de Email'],
+        ['Bruno Oliveira', 5, 5, ''],
+        ['Ana Clara Silva', 2, 5, ''],
+      ],
+      '6A': [
+        ['Aluno', 'Tutor', 'Status'],
+        ['Lucas Oliveira', 'Bruno Oliveira', 'Ativo'],
+        ['Mariana Costa', 'Bruno Oliveira', 'Ativo'],
+        ['Matheus Rodrigues', 'Ana Clara Silva', 'Não Ativo'],
+        ['', '', ''],
+      ],
+      '6B': [
+        ['Aluno', 'Tutor', 'Status'],
+        ['Fabio de Sousa', 'Ana Clara Silva', 'Ativo'],
+        ['Aluno Sem Tutor', '', 'Ativo'],
+      ],
+      '7A': [
+        ['Aluno', 'Tutor', 'Status'],
+        ['Aluno Inativa Turma', 'Bruno Oliveira', 'Ativo'],
+      ],
+      'Respostas - 6A': [
+        ['Carimbo de data/hora', 'Endereço de e-mail', 'Turma', 'Aluno', 'Tipo de anotação', 'Anotação', 'Feita por', '_ID_RESPOSTA', '_HASH_LINHA'],
+        ['19/12/2026 14:00', 'prof@escola.sp.gov.br', '6A', 'Lucas Oliveira', 'Tutoria', 'Boa participação em aula', 'Bruno Oliveira', 'RESP-001', 'HASH-1'],
+      ],
+      'Respostas - 6B': [
+        ['Carimbo de data/hora', 'Endereço de e-mail', 'Turma', 'Aluno', 'Tipo de anotação', 'Anotação', 'Feita por', '_ID_RESPOSTA', '_HASH_LINHA'],
+      ],
+      'LOG_EXCLUSOES': [
+        ['DataHora', 'AbaOrigem', 'ID_Resposta', 'Motivo', 'DadosSnapshot'],
+      ],
+    };
+
+    const sheetsObj = {};
+    Object.keys(sheetsData).forEach(name => { sheetsObj[name] = { __name: name }; });
+    XLSX.read.mockReturnValue({ SheetNames: Object.keys(sheetsData), Sheets: sheetsObj });
+    XLSX.utils.sheet_to_json.mockImplementation((ws) => sheetsData[ws.__name] || []);
+
+    const url = 'https://docs.google.com/spreadsheets/d/NOVO_MODELO/edit';
+    const result = await fetchStudents(url);
+
+    // 7A está marcada como NÃO em _CONFIG e não deve entrar
+    expect(result.some(g => g.turma === '7A')).toBe(false);
+
+    const grupo6ABruno = result.find(g => g.turma === '6A' && g.tutor === 'Bruno Oliveira');
+    expect(grupo6ABruno).toBeDefined();
+    expect(grupo6ABruno.tutorados).toEqual(['Lucas Oliveira', 'Mariana Costa']);
+    expect(grupo6ABruno.studentStatuses).toEqual({
+      'lucas oliveira': 'Ativo',
+      'mariana costa': 'Ativo',
+    });
+
+    const grupo6AAna = result.find(g => g.turma === '6A' && g.tutor === 'Ana Clara Silva');
+    expect(grupo6AAna).toBeDefined();
+    expect(grupo6AAna.tutorados).toEqual(['Matheus Rodrigues']);
+    expect(grupo6AAna.studentStatuses['matheus rodrigues']).toBe('Não Ativo');
+
+    const grupo6BSemTutor = result.find(g => g.turma === '6B' && g.tutor === 'Sem Tutor');
+    expect(grupo6BSemTutor).toBeDefined();
+    expect(grupo6BSemTutor.tutorados).toEqual(['Aluno Sem Tutor']);
+
+    // Anotações embutidas nas abas "Respostas - 6A" são extraídas automaticamente
+    const embedded = getEmbeddedNotesForUrl(url);
+    expect(embedded).toHaveLength(1);
+    expect(embedded[0].studentName).toBe('Lucas Oliveira');
+    expect(embedded[0].teacher).toBe('Bruno Oliveira');
+    expect(embedded[0].note).toBe('Boa participação em aula');
+    expect(embedded[0].tipoSessao).toBe('Tutoria');
+    expect(embedded[0].id).toBe('RESP-001');
+    expect(isUnifiedStudentsUrl(url)).toBe(true);
+  });
+
+  it('inspectStudentsSpreadsheetFormat detecta planilha unificada mesmo quando abas de respostas ainda estão vazias', async () => {
+    mockFetch();
+    const sheetsData = {
+      'Anotações': [['Carimbo de data/hora', 'Selecione a Turma', 'Nome - 6A']],
+      '_CONFIG': [['Turma', 'Ativa'], ['6A', 'SIM']],
+      'Tutores': [['Nome', 'Quantidade de tutorado', 'Limite', 'Endereço de Email'], ['Bruno', 5, 5, '']],
+      '6A': [['Aluno', 'Tutor', 'Status'], ['Lucas', 'Bruno', 'Ativo']],
+      'Respostas - 6A': [['Carimbo de data/hora', 'Turma', 'Aluno', 'Anotação']],
+    };
+    const sheetsObj = {};
+    Object.keys(sheetsData).forEach(name => { sheetsObj[name] = { __name: name }; });
+    XLSX.read.mockReturnValue({ SheetNames: Object.keys(sheetsData), Sheets: sheetsObj });
+    XLSX.utils.sheet_to_json.mockImplementation((ws) => sheetsData[ws.__name] || []);
+
+    const url = 'https://docs.google.com/spreadsheets/d/UNIFICADA_VAZIA/edit';
+    const isUnified = await inspectStudentsSpreadsheetFormat(url);
+    expect(isUnified).toBe(true);
+    expect(isUnifiedStudentsUrl(url)).toBe(true);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// parsePlanilhaTurmaAba
+// ─────────────────────────────────────────────────────────────────────────────
+describe('parsePlanilhaTurmaAba', () => {
+  it('agrupa alunos por tutor mantendo a turma da aba e o status individual', () => {
+    const rows = [
+      ['Aluno', 'Tutor', 'Status'],
+      ['Lucas Oliveira', 'Bruno Oliveira', 'Ativo'],
+      ['Mariana Costa', 'Bruno Oliveira', 'Não Ativo'],
+      ['Juliana Ferreira', 'Camila Santos', 'Ativo'],
+    ];
+    const result = parsePlanilhaTurmaAba(rows, '6A');
+    expect(result).toHaveLength(2);
+    expect(result[0].turma).toBe('6A');
+    expect(result[0].tutor).toBe('Bruno Oliveira');
+    expect(result[0].tutorados).toEqual(['Lucas Oliveira', 'Mariana Costa']);
+    expect(result[0].studentStatuses).toEqual({
+      'lucas oliveira': 'Ativo',
+      'mariana costa': 'Não Ativo',
+    });
+    expect(result[1].tutor).toBe('Camila Santos');
+  });
+
+  it('funciona mesmo sem coluna Status', () => {
+    const rows = [
+      ['Aluno', 'Tutor'],
+      ['Lucas Oliveira', 'Bruno Oliveira'],
+    ];
+    const result = parsePlanilhaTurmaAba(rows, '6A');
+    expect(result).toHaveLength(1);
+    expect(result[0].studentStatuses).toBeUndefined();
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -297,6 +439,74 @@ describe('fetchNotes', () => {
     mockXLSX([['Só cabeçalho']]);
     const result = await fetchNotes('https://docs.google.com/spreadsheets/d/NOTES3/edit');
     expect(result).toEqual([]);
+  });
+
+  it('processa abas normalizadas Respostas - 6A e Respostas - 6B do modelo novo', async () => {
+    mockFetch();
+    const sheetsData = {
+      'Anotações': [
+        ['Carimbo de data/hora', 'Endereço de e-mail', 'Selecione a Turma', 'Tipo de anotação', 'Nome - 6A', 'Escreva sua anotação.', 'Esta anotação foi feita por: ', 'Nome - 6B', '_ID_RESPOSTA', '_HASH_LINHA'],
+      ],
+      'Respostas - 6A': [
+        ['Carimbo de data/hora', 'Endereço de e-mail', 'Turma', 'Aluno', 'Tipo de anotação', 'Anotação', 'Feita por', '_ID_RESPOSTA', '_HASH_LINHA'],
+        ['19/12/2026 10:15', 'a@b.com', '6A', 'Lucas Oliveira', 'Elogio', 'Ajudou os colegas', 'Bruno Oliveira', 'ID-1', 'H1'],
+      ],
+      'Respostas - 6B': [
+        ['Carimbo de data/hora', 'Endereço de e-mail', 'Turma', 'Aluno', 'Tipo de anotação', 'Anotação', 'Feita por', '_ID_RESPOSTA', '_HASH_LINHA'],
+        ['19/12/2026 11:30', 'c@d.com', '6B', 'Fabio de Sousa', 'Acompanhamento', 'Conversa individual', 'Ana Clara Silva', 'ID-2', 'H2'],
+      ],
+    };
+    const sheetsObj = {};
+    Object.keys(sheetsData).forEach(name => { sheetsObj[name] = { __name: name }; });
+    XLSX.read.mockReturnValue({ SheetNames: Object.keys(sheetsData), Sheets: sheetsObj });
+    XLSX.utils.sheet_to_json.mockImplementation((ws) => sheetsData[ws.__name] || []);
+
+    const result = await fetchNotes('https://docs.google.com/spreadsheets/d/NOTES_NOVO/edit');
+    expect(result).toHaveLength(2);
+    expect(result[0]).toMatchObject({
+      id: 'ID-2',
+      studentName: 'Fabio de Sousa',
+      teacher: 'Ana Clara Silva',
+      tipoSessao: 'Acompanhamento',
+      note: 'Conversa individual',
+    });
+    expect(result[1]).toMatchObject({
+      id: 'ID-1',
+      studentName: 'Lucas Oliveira',
+      teacher: 'Bruno Oliveira',
+      tipoSessao: 'Elogio',
+      note: 'Ajudou os colegas',
+    });
+  });
+
+  it('faz fallback para aba Anotações quando Respostas - <Turma> estão vazias, mapeando Nome - 6A/6B e Feita por corretamente', async () => {
+    mockFetch();
+    const sheetsData = {
+      'Anotações': [
+        ['Carimbo de data/hora', 'Endereço de e-mail', 'Selecione a Turma', 'Tipo de anotação', 'Nome - 6A', 'Escreva sua anotação.', 'Esta anotação foi feita por: ', 'Nome - 6B', '_ID_RESPOSTA', '_HASH_LINHA'],
+        ['19/12/2026 15:00', 'x@y.com', '6B', 'Ocorrência', '', 'Esqueceu o caderno', 'Daniel Ferreira', 'Laura Gomes Carvalho', 'ID-99', 'H99'],
+      ],
+      'Respostas - 6A': [
+        ['Carimbo de data/hora', 'Endereço de e-mail', 'Turma', 'Aluno', 'Tipo de anotação', 'Anotação', 'Feita por', '_ID_RESPOSTA', '_HASH_LINHA'],
+      ],
+      'Respostas - 6B': [
+        ['Carimbo de data/hora', 'Endereço de e-mail', 'Turma', 'Aluno', 'Tipo de anotação', 'Anotação', 'Feita por', '_ID_RESPOSTA', '_HASH_LINHA'],
+      ],
+    };
+    const sheetsObj = {};
+    Object.keys(sheetsData).forEach(name => { sheetsObj[name] = { __name: name }; });
+    XLSX.read.mockReturnValue({ SheetNames: Object.keys(sheetsData), Sheets: sheetsObj });
+    XLSX.utils.sheet_to_json.mockImplementation((ws) => sheetsData[ws.__name] || []);
+
+    const result = await fetchNotes('https://docs.google.com/spreadsheets/d/NOTES_FALLBACK/edit');
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      id: 'ID-99',
+      studentName: 'Laura Gomes Carvalho',
+      teacher: 'Daniel Ferreira',
+      tipoSessao: 'Ocorrência',
+      note: 'Esqueceu o caderno',
+    });
   });
 });
 
@@ -581,6 +791,21 @@ describe('fetchConceitos', () => {
     expect(result[2].turmaPlanilha).toBe('3E');
     expect(result[2].nomeOriginal).toBe('MURILO OSMAR');
     expect(result[2].situacao).toBe('Não Comparecimento');
+  });
+
+  it('reconhece abas do 5º Conceito (ex: 6A-5C e 6A - Conceito Final)', async () => {
+    mockFetch();
+    const sheetData = [
+      ['ALUNO', 'SITUAÇÃO', 'Matemática', 'TF', 'Frequência'],
+      ['Lucas Oliveira', 'Ativo', '8,5', '0', '98%'],
+    ];
+    XLSX.read.mockReturnValue({ SheetNames: ['6A-5C'], Sheets: { '6A-5C': {} } });
+    XLSX.utils.sheet_to_json.mockReturnValue(sheetData);
+
+    const result = await fetchConceitos('https://docs.google.com/spreadsheets/d/CONC_5C/edit');
+    expect(result).toHaveLength(1);
+    expect(result[0].turmaPlanilha).toBe('6A');
+    expect(result[0].bimestre).toBe('5º Conceito');
   });
 });
 

@@ -231,24 +231,60 @@ describe('Dashboard — filtros laterais', () => {
     expect(setSelectedValue).toHaveBeenCalledWith('Prof Ana');
   });
 
-  it('renderiza o seletor de bimestre com 3º Bimestre (Atual), bimestres anteriores e Média Geral', () => {
+  it('renderiza modo Início do Ano quando não há conceitos nem Prova Paulista', () => {
     render(<Dashboard {...defaultProps} />);
+    expect(screen.getByText(/início do ano letivo • tutoria/i)).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /selecionar bimestre/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/aguardando 1º bimestre/i)).toBeInTheDocument();
+    expect(screen.getByText('Visão de Tutoria e Acompanhamento Inicial')).toBeInTheDocument();
+    expect(screen.queryByText('Anotações de Tutoria')).not.toBeInTheDocument();
+  });
+
+  it('renderiza o seletor de bimestre dinamicamente com o maior bimestre disponível como Atual, anteriores e Média Geral', () => {
+    const studentsAte3B = [
+      {
+        ...defaultAllStudents[0],
+        historicoConceitos: [
+          { bimestre: '1º Bimestre', notas: { mat: '7.0' } },
+          { bimestre: '2º Bimestre', notas: { mat: '7.5' } },
+          { bimestre: '3º Bimestre', notas: { mat: '8.0' } },
+        ],
+      },
+    ];
+    render(<Dashboard {...defaultProps} allStudents={studentsAte3B} sortedData={studentsAte3B} />);
     const bimSelect = screen.getByRole('combobox', { name: /selecionar bimestre/i });
     expect(bimSelect).toBeInTheDocument();
     expect(bimSelect.value).toBe('3');
     const optionTexts = Array.from(bimSelect.options).map(o => o.textContent);
-    expect(optionTexts).toContain('3º Bimestre (Atual)');
-    expect(optionTexts).toContain('2º Bimestre');
-    expect(optionTexts).toContain('1º Bimestre');
-    expect(optionTexts).toContain('Média Geral');
+    expect(optionTexts).toEqual(['3º Bimestre (Atual)', '2º Bimestre', '1º Bimestre', 'Média Geral']);
   });
 
-  it('permite selecionar Média Geral no seletor de bimestre', () => {
-    render(<Dashboard {...defaultProps} />);
+  it('permite selecionar Média Geral e exibe linha do tempo bimestral com 1º..4º Bi e 5º Conceito (padrão SED)', () => {
+    const studentAnoCompleto = {
+      ...defaultAllStudents[0],
+      historicoConceitos: [
+        { bimestre: '1º Bimestre', notas: { mat: '4.0' } },
+        { bimestre: '2º Bimestre', notas: { mat: '6.0' } },
+        { bimestre: '3º Bimestre', notas: { mat: '8.0' } },
+        { bimestre: '4º Bimestre', notas: { mat: '10.0' } },
+        { bimestre: '5º Conceito', notas: { mat: '9.0' } },
+      ],
+    };
+    render(<Dashboard {...defaultProps} allStudents={[studentAnoCompleto]} sortedData={[studentAnoCompleto]} />);
     const bimSelect = screen.getByRole('combobox', { name: /selecionar bimestre/i });
+    // Com 5º Conceito carregado, inicia automaticamente em 5º Conceito (Final)
+    expect(bimSelect.value).toBe('5');
+    const optionTexts = Array.from(bimSelect.options).map(o => o.textContent);
+    expect(optionTexts).toEqual(['5º Conceito (Final)', '4º Bimestre', '3º Bimestre', '2º Bimestre', '1º Bimestre', 'Média Geral']);
+
     fireEvent.change(bimSelect, { target: { value: 'geral' } });
     expect(bimSelect.value).toBe('geral');
     expect(screen.getByText(/Visão consolidada da média geral acumulada/i)).toBeInTheDocument();
+    // Linha do tempo exibe colunas individuais dos períodos lançados + Média Geral (média de 4,6,8,10 = 7,00)
+    expect(screen.getByText('1º Bi')).toBeInTheDocument();
+    expect(screen.getByText('4º Bi')).toBeInTheDocument();
+    expect(screen.getByText('5º Conc.')).toBeInTheDocument();
+    expect(screen.getAllByText('7,00').length).toBeGreaterThan(0);
   });
 
   it('não renderiza mais a tag de médias parciais', () => {
@@ -266,18 +302,25 @@ describe('Dashboard — filtros laterais', () => {
     };
     render(<Dashboard {...defaultProps} allStudents={[studentComNotas]} sortedData={[studentComNotas]} />);
     const bimSelect = screen.getByRole('combobox', { name: /selecionar bimestre/i });
+    expect(bimSelect.value).toBe('2');
 
     // Alterna para 1º Bimestre
     fireEvent.change(bimSelect, { target: { value: '1' } });
-    expect(screen.getByText('1 aluno < 5,0 no 1º Bi')).toBeInTheDocument();
+    expect(screen.getByText(/2 notas < 5,0 \(1 aluno\)/i)).toBeInTheDocument();
 
     // Alterna para 2º Bimestre
     fireEvent.change(bimSelect, { target: { value: '2' } });
     expect(screen.getByText('Nenhum aluno < 5,0 no 2º Bi')).toBeInTheDocument();
   });
 
-  it('renderiza o card de resumo do Conselho de Classe harmonicamente ao lado da Prova Paulista', () => {
-    render(<Dashboard {...defaultProps} />);
+  it('renderiza o card de resumo do Conselho de Classe harmonicamente ao lado da Prova Paulista quando há avaliações', () => {
+    const studentsComAval = [
+      {
+        ...defaultAllStudents[0],
+        historicoConceitos: [{ bimestre: '1º Bimestre', notas: { mat: '7.5' } }],
+      },
+    ];
+    render(<Dashboard {...defaultProps} allStudents={studentsComAval} sortedData={studentsComAval} />);
     const ccHeaders = screen.getAllByText('Conselho de Classe');
     expect(ccHeaders.length).toBeGreaterThan(0);
   });
@@ -394,17 +437,22 @@ describe('Dashboard — isolamento estrito de notas do 3º Bimestre', () => {
     expect(screen.getByText(/1 avaliado • 1 a lançar/i)).toBeInTheDocument();
   });
 
-  it('dispara onOpenTraceability ao clicar no badge ou no botão do Card 1', () => {
+  it('dispara onOpenTraceability ao clicar no badge ou no botão do Card 1 quando há notas pendentes no bimestre ativo', () => {
     const onOpenTraceability = vi.fn();
     const alunoSemNota = {
       ...defaultAllStudents[0],
       historicoConceitos: []
     };
+    const alunoComNota = {
+      ...defaultAllStudents[1],
+      turma: '1A',
+      historicoConceitos: [{ bimestre: '3º Bimestre', notas: { mat: '8.0' } }]
+    };
     render(
       <Dashboard
         {...defaultProps}
-        allStudents={[alunoSemNota]}
-        sortedData={[alunoSemNota]}
+        allStudents={[alunoSemNota, alunoComNota]}
+        sortedData={[alunoSemNota, alunoComNota]}
         onOpenTraceability={onOpenTraceability}
       />
     );
@@ -809,8 +857,14 @@ describe('Dashboard — Botões de Visão: Prova Paulista, Conselho de Classe e 
   it('exibe o Card 4 com o título "Foco de Atenção" e passa a turma analisada ao abrir relatório', () => {
     const onOpenLowGradesReport = vi.fn();
     const studentsTurma3A = [
-      makeStudent('Aluno 1', { turma: '3A', situacao: 'Ativo' }),
-      makeStudent('Aluno 2', { turma: '3A', situacao: 'Ativo' })
+      {
+        ...makeStudent('Aluno 1', { turma: '3A', situacao: 'Ativo' }),
+        historicoConceitos: [{ bimestre: '3º Bimestre', notas: { mat: '4.5' } }],
+      },
+      {
+        ...makeStudent('Aluno 2', { turma: '3A', situacao: 'Ativo' }),
+        historicoConceitos: [{ bimestre: '3º Bimestre', notas: { mat: '8.0' } }],
+      },
     ];
 
     render(

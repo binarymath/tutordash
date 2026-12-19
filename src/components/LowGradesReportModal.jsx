@@ -9,7 +9,7 @@ import {
   BookOpen, Calendar, Filter, ArrowUpDown, AlertTriangle, Users, 
   ChevronRight, Sparkles 
 } from 'lucide-react';
-import { parseGrade, formatDisciplina, formatBimestre, checkIsMissing, isNonSubjectHeader, isStudentActive, formatTurmaDisplay } from '../utils/helpers';
+import { parseGrade, formatDisciplina, formatBimestre, checkIsMissing, isNonSubjectHeader, isStudentActive, formatTurmaDisplay, getBimestreNum } from '../utils/helpers';
 import { getXLSX } from '../services/api';
 
 const LowGradesReportModal = ({
@@ -92,7 +92,12 @@ const LowGradesReportModal = ({
       a.localeCompare(b, 'pt-BR')
     );
 
-    const periodsSorted = ['Média Geral', ...Array.from(bimSet).sort()];
+    const periodsSorted = ['Média Geral', ...Array.from(bimSet).sort((a, b) => {
+      const nA = getBimestreNum(a);
+      const nB = getBimestreNum(b);
+      if (nA !== nB) return nA - nB;
+      return String(a).localeCompare(String(b), 'pt-BR');
+    })];
 
     return {
       availablePeriods: periodsSorted,

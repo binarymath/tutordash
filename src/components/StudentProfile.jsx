@@ -1392,7 +1392,7 @@ const StudentProfile = ({
             <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px;">
               <div>
                 <div style="font-size: 10px; font-weight: 800; color: #2563eb; text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 3px;">
-                  TutorDash • Gestão & Acompanhamento Escolar
+                  TutorDash • Gestão e Acompanhamento Escolar
                 </div>
                 <h1 style="font-size: 19px; font-weight: 900; color: #0f172a; margin: 0; letter-spacing: -0.3px;">
                   ${isNotesReport ? 'Relatório de Anotações do Estudante' : escapeHtml(title)}
