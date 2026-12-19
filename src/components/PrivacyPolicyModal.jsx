@@ -55,7 +55,7 @@ const PrivacyPolicyModal = ({ isOpen, onClose }) => {
             <div>
               <h4 className="font-bold text-slate-800 text-sm mb-1.5 flex items-center gap-2">
                 <Database className="w-4 h-4 text-indigo-600" />
-                2. Armazenamento de Preferências (Cookies & LocalStorage)
+                2. Armazenamento de Preferências (Cookies e LocalStorage)
               </h4>
               <p className="text-xs text-slate-600">
                 O armazenamento local do seu navegador (LocalStorage) é utilizado única e exclusivamente para salvar as configurações de links das suas planilhas, perfis de turmas e seu consentimento. Nenhum cookie de rastreamento de terceiros ou publicidade é utilizado.
@@ -84,7 +84,7 @@ const PrivacyPolicyModal = ({ isOpen, onClose }) => {
 
             <div className="p-3.5 bg-blue-50/60 rounded-2xl border border-blue-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div>
-                <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wider mb-0.5">Canal de Atendimento & Dúvidas LGPD (Art. 41)</h4>
+                <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wider mb-0.5">Canal de Atendimento e Dúvidas LGPD (Art. 41)</h4>
                 <p className="text-xs text-slate-600">Para dúvidas sobre privacidade, suporte ou tratamento pedagógico de dados, entre em contato direto:</p>
               </div>
               <a

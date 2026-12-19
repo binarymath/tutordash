@@ -16,30 +16,50 @@ export const getBimestreNum = (text) => {
   if (!text) return 0;
   const t = String(text).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
-  // 1. Se contiver separador (ex: "1A-3B", "3E - 2º Bimestre", "7B_4B"), analisa preferencialmente a parte do bimestre
+  // 1. Se contiver separador (ex: "1A-3B", "3E - 2º Bimestre", "7B_4B", "6A-5C", "6A - Conceito Final"), analisa preferencialmente a parte do período
   const parts = t.split(/[-_/]+/);
   if (parts.length > 1) {
     for (let i = parts.length - 1; i >= 1; i--) {
       const part = parts[i].trim();
-      const match = part.match(/([1-4])\s*(?:º|o|ª|b\b|bim|bime|bimestre)?/);
+      if (
+        part.includes('conceito final') ||
+        part.includes('fechamento final') ||
+        part.includes('conselho final') ||
+        part.includes('quinto') ||
+        /\bcf\b/.test(part)
+      ) {
+        return 5;
+      }
+      const match = part.match(/([1-5])\s*(?:º|o|ª|b\b|bim|bime|bimestre|c\b|conc|conceito)?/);
       if (match) return parseInt(match[1], 10);
     }
   }
 
-  // 2. Busca padrões explícitos como "1º Bimestre", "1B", "1 bim", "primeiro"
+  // 2. Busca padrões explícitos como "1º Bimestre", "1B", "5º Conceito", "Conceito Final", "primeiro"
+  if (
+    t.match(/5\s*(?:º|o|ª|bim|b\b|bime|bimestre|c\b|conc|conceito)/) ||
+    t.includes('quinto') ||
+    t.includes('conceito final') ||
+    t.includes('fechamento final') ||
+    t.includes('conselho final') ||
+    /\bcf\b/.test(t)
+  ) {
+    return 5;
+  }
   if (t.match(/1\s*(?:º|o|ª|bim|b\b|bime|bimestre)/) || t.includes('primeiro')) return 1;
   if (t.match(/2\s*(?:º|o|ª|bim|b\b|bime|bimestre)/) || t.includes('segundo')) return 2;
   if (t.match(/3\s*(?:º|o|ª|bim|b\b|bime|bimestre)/) || t.includes('terceiro')) return 3;
   if (t.match(/4\s*(?:º|o|ª|bim|b\b|bime|bimestre)/) || t.includes('quarto')) return 4;
 
   // 3. Fallback para dígitos isolados
-  const digitMatch = t.match(/\b([1-4])\b/);
+  const digitMatch = t.match(/\b([1-5])\b/);
   if (digitMatch) return parseInt(digitMatch[1], 10);
 
   if (t.includes('1')) return 1;
   if (t.includes('2')) return 2;
   if (t.includes('3')) return 3;
   if (t.includes('4')) return 4;
+  if (t.includes('5')) return 5;
   return 0;
 };
 
@@ -47,18 +67,119 @@ export const formatBimestre = (text) => {
   if (!text) return '1º Bimestre';
   const t = String(text).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
-  // Se for no formato Turma-Bimestre (ex: "1A-3B", "3E-1B"), extrai o bimestre da parte apropriada
+  // Se for no formato Turma-Bimestre (ex: "1A-3B", "3E-1B", "6A-5C", "6A - Conceito Final"), extrai o período da parte apropriada
   const parts = t.split(/[-_/]+/);
   let bimTarget = t;
   if (parts.length > 1) {
-    const bimPart = parts.slice(1).reverse().find(p => /[1-4]/.test(p));
+    const bimPart = parts.slice(1).reverse().find(
+      p => /[1-5]/.test(p) || p.includes('conceito') || p.includes('quinto') || p.includes('fechamento final') || /\bcf\b/.test(p)
+    );
     if (bimPart) bimTarget = bimPart;
   }
 
   const num = getBimestreNum(bimTarget);
   if (num >= 1 && num <= 4) return `${num}º Bimestre`;
+  if (num === 5) return '5º Conceito';
 
   return text.trim();
+};
+
+export const formatPeriodLongLabel = (period) => {
+  const key = String(period || '').trim().toLowerCase();
+  if (key === 'inicio_ano') return 'Início do Ano';
+  if (key === 'geral') return 'Média Geral';
+  const num = getBimestreNum(key);
+  if (num >= 1 && num <= 4) return `${num}º Bimestre`;
+  if (num === 5) return '5º Conceito';
+  return String(period || '');
+};
+
+export const formatPeriodShortLabel = (period) => {
+  const key = String(period || '').trim().toLowerCase();
+  if (key === 'inicio_ano') return 'Início';
+  if (key === 'geral') return 'Geral';
+  const num = getBimestreNum(key);
+  if (num >= 1 && num <= 4) return `${num}º Bi`;
+  if (num === 5) return '5º Conc.';
+  return String(period || '');
+};
+
+export const detectAcademicCycle = ({
+  allStudents = [],
+  conceitoData = [],
+  provaData = [],
+  itinerarioData = [],
+} = {}) => {
+  const bimestresComConceito = new Set();
+  const bimestresComNotasConceito = new Set();
+  const bimestresComProva = new Set();
+  const bimestresComItinerario = new Set();
+
+  const registerConceito = (record) => {
+    if (!record) return;
+    const bNum = getBimestreNum(record.bimestre);
+    if (bNum < 1 || bNum > 5) return;
+    bimestresComConceito.add(bNum);
+    if (record.notas && Object.entries(record.notas).some(([k, v]) => !isNonSubjectHeader(k) && !checkIsMissing(v))) {
+      bimestresComNotasConceito.add(bNum);
+    }
+  };
+
+  const registerProva = (record) => {
+    if (!record) return;
+    const bNum = getBimestreNum(record.bimestre);
+    if (bNum < 1 || bNum > 5) return;
+    const hasResult = record.resultado && record.resultado !== 'S/D' && record.resultado !== 'S/N' && record.resultado !== '-';
+    const hasSubj = record.notas && Object.entries(record.notas).some(([k, v]) => !isNonSubjectHeader(k) && toScale10(v) !== null);
+    if (hasResult || hasSubj) {
+      bimestresComProva.add(bNum);
+    }
+  };
+
+  const registerItinerario = (record) => {
+    if (!record) return;
+    const bNum = getBimestreNum(record.bimestre);
+    if (bNum < 1 || bNum > 5) return;
+    const hasMedia = record.media && record.media !== 'S/D' && record.media !== 'S/N' && record.media !== '-';
+    const hasSubj = record.notas && Object.entries(record.notas).some(([k, v]) => !isNonSubjectHeader(k) && !checkIsMissing(v));
+    if (hasMedia || hasSubj) {
+      bimestresComItinerario.add(bNum);
+    }
+  };
+
+  (conceitoData || []).forEach(registerConceito);
+  (provaData || []).forEach(registerProva);
+  (itinerarioData || []).forEach(registerItinerario);
+
+  (allStudents || []).forEach(student => {
+    (student.historicoConceitos || []).forEach(registerConceito);
+    (student.historicoProvas || []).forEach(registerProva);
+    (student.historicoItinerario || []).forEach(registerItinerario);
+  });
+
+  const allBimsSet = new Set([
+    ...bimestresComConceito,
+    ...bimestresComProva,
+    ...bimestresComItinerario,
+  ]);
+  const availableBimestres = Array.from(allBimsSet).sort((a, b) => a - b);
+  const latestBimestre = availableBimestres.length > 0
+    ? availableBimestres[availableBimestres.length - 1]
+    : null;
+
+  return {
+    mode: availableBimestres.length === 0 ? 'inicio_ano' : 'bimestral',
+    availableBimestres,
+    latestBimestre,
+    hasAnyEvaluation: availableBimestres.length > 0,
+    hasConceito: bimestresComConceito.size > 0,
+    hasProva: bimestresComProva.size > 0,
+    hasItinerario: bimestresComItinerario.size > 0,
+    bimestresComConceito: Array.from(bimestresComConceito).sort((a, b) => a - b),
+    bimestresComNotasConceito: Array.from(bimestresComNotasConceito).sort((a, b) => a - b),
+    bimestresComProva: Array.from(bimestresComProva).sort((a, b) => a - b),
+    bimestresComItinerario: Array.from(bimestresComItinerario).sort((a, b) => a - b),
+  };
 };
 
 export const matchesBimestre = (bimName, selectedBim) => {
@@ -82,6 +203,7 @@ export const isStudentActive = (situacao) => {
 
   // Qualquer indicação de não comparecimento, baixa, transferência, abandono, cancelamento, etc. significa inativo
   if (
+    /\bnao\s+ativ[oa]\b/.test(s) ||
     s.includes('comparec') || // Cobre "nao comparecimento", "nao compareceu", etc.
     s.includes('baixa') ||
     s.includes('transferen') ||
@@ -185,7 +307,7 @@ export const resolveStudentActiveTurma = (normalizedName, defaultTurma = '', con
   // 1. Prioriza o bimestre mais recente em que o aluno esteja expressamente ATIVO
   let highestActiveBim = 0;
   let turmaAtiva = '';
-  [4, 3, 2, 1].forEach(b => {
+  [5, 4, 3, 2, 1].forEach(b => {
     if (highestActiveBim === 0 && historicoTurmas[b]?.turma && isStudentActive(historicoTurmas[b].situacao)) {
       highestActiveBim = b;
       turmaAtiva = historicoTurmas[b].turma;
@@ -194,7 +316,7 @@ export const resolveStudentActiveTurma = (normalizedName, defaultTurma = '', con
 
   // 2. Se não houver nenhum registro ativo, usa o bimestre mais recente registrado como fallback
   if (!turmaAtiva) {
-    [4, 3, 2, 1].forEach(b => {
+    [5, 4, 3, 2, 1].forEach(b => {
       if (!turmaAtiva && historicoTurmas[b]?.turma) {
         turmaAtiva = historicoTurmas[b].turma;
       }
@@ -211,7 +333,7 @@ export const resolveStudentActiveTurma = (normalizedName, defaultTurma = '', con
 
   // Mapeia histórico simples { 1: "7D", 2: "7D", 3: "7A" }
   const turmasPorBimestre = {};
-  [1, 2, 3, 4].forEach(b => {
+  [1, 2, 3, 4, 5].forEach(b => {
     if (historicoTurmas[b]?.turma) {
       turmasPorBimestre[b] = historicoTurmas[b].turma;
     }
@@ -508,13 +630,8 @@ export const parseProvaPaulistaExcel = (arrayBuffer, studentName, allStudents, t
     const normalizedTurma = formatTurma(foundStudent.turma);
     if (!normalizedTurma) return [];
 
-    // 3. Normalizar bimestre → "1Bim", "2Bim", "3Bim", "4Bim"
-    const bimStr = String(targetBimestre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
-    let bimNum = null;
-    if (bimStr.includes('1') || bimStr.includes('PRIMEIRO') || bimStr.includes('PRIMEIR')) bimNum = 1;
-    else if (bimStr.includes('2') || bimStr.includes('SEGUNDO') || bimStr.includes('SEGUND')) bimNum = 2;
-    else if (bimStr.includes('3') || bimStr.includes('TERCEIRO') || bimStr.includes('TERCEIR')) bimNum = 3;
-    else if (bimStr.includes('4') || bimStr.includes('QUARTO') || bimStr.includes('QUART')) bimNum = 4;
+    // 3. Normalizar bimestre → "1Bim", "2Bim", "3Bim", "4Bim", "5Bim"
+    const bimNum = getBimestreNum(targetBimestre) || null;
     if (!bimNum) return [];
 
     const normalizedBimestre = `${bimNum}Bim`;

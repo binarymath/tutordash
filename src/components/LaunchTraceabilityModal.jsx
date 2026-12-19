@@ -8,7 +8,7 @@ import {
   Check, ArrowUpDown, School,
   FileSpreadsheet, Eye
 } from 'lucide-react';
-import { parseGrade, formatDisciplina, formatBimestre, formatTurma, matchesBimestre, getBimestreNum, isStudentActive } from '../utils/helpers';
+import { parseGrade, formatDisciplina, formatBimestre, formatTurma, matchesBimestre, getBimestreNum, isStudentActive, formatPeriodLongLabel } from '../utils/helpers';
 import { getXLSX } from '../services/api';
 
 // Verificação robusta de célula sem nota
@@ -53,11 +53,9 @@ const LaunchTraceabilityModal = ({
   const [sortField, setSortField] = useState('furos');
   const [sortDirection, setSortDirection] = useState('desc');
 
-  // Formatação consistente do nome do bimestre
+  // Formatação consistente do nome do período (1º–4º Bimestre, 5º Conceito ou Média Geral)
   const bimestreLabel = useMemo(() => {
-    if (selectedBimestre === 'geral') return 'Média Geral';
-    if (String(selectedBimestre).includes('º')) return String(selectedBimestre);
-    return `${selectedBimestre}º Bimestre`;
+    return formatPeriodLongLabel(selectedBimestre);
   }, [selectedBimestre]);
 
   // ── Motor de Auditoria e Rastreabilidade ──────────────────────────────────
