@@ -143,7 +143,7 @@ const LinksModal = ({
                   }}
                   className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
                     activeProfile === nome
-                      ? 'bg-white text-blue-700 shadow-xs border border-slate-200 font-black'
+                      ? 'bg-white text-blue-700 shadow-sm border border-slate-200 font-black'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                   }`}
                 >
@@ -158,7 +158,7 @@ const LinksModal = ({
         <div className="p-5 sm:p-7 overflow-y-auto space-y-6 flex-1">
           
           {/* SEÇÃO 1: DESCRITORES PROVA PAULISTA */}
-          <div className="bg-slate-50/80 border border-slate-200/90 rounded-2xl p-5 shadow-xs transition-all focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-100">
+          <div className="bg-slate-50/80 border border-slate-200/90 rounded-2xl p-5 shadow-sm transition-all focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-100">
             <div className="flex items-center justify-between mb-3">
               <label className="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-2">
                 <Sheet className="w-4 h-4 text-blue-600" />
@@ -181,7 +181,7 @@ const LinksModal = ({
                 value={disciplinaUrl}
                 onChange={(e) => setDisciplinaUrl(e.target.value)}
                 placeholder="https://docs.google.com/spreadsheets/d/... ou link direto do arquivo"
-                className="w-full bg-white border border-slate-200 rounded-xl py-2.5 pl-3.5 pr-10 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 font-medium transition-all shadow-xs"
+                className="w-full bg-white border border-slate-200 rounded-xl py-2.5 pl-3.5 pr-10 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 font-medium transition-all shadow-sm"
               />
               {disciplinaUrl && (
                 <button
@@ -202,7 +202,7 @@ const LinksModal = ({
           </div>
 
           {/* SEÇÃO 2: ITINERÁRIO DIGITAL */}
-          <div className="bg-slate-50/80 border border-slate-200/90 rounded-2xl p-5 shadow-xs transition-all focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100">
+          <div className="bg-slate-50/80 border border-slate-200/90 rounded-2xl p-5 shadow-sm transition-all focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100">
             <div className="flex items-center justify-between mb-3">
               <label className="text-xs font-black text-slate-700 uppercase tracking-wider flex items-center gap-2">
                 <Sheet className="w-4 h-4 text-blue-600" />
@@ -225,7 +225,7 @@ const LinksModal = ({
                 value={itinerarioUrl}
                 onChange={(e) => setItinerarioUrl(e.target.value)}
                 placeholder="https://docs.google.com/spreadsheets/d/... (Notas de Itinerário Digital)"
-                className="w-full bg-white border border-slate-200 rounded-xl py-2.5 pl-3.5 pr-10 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 font-medium transition-all shadow-xs"
+                className="w-full bg-white border border-slate-200 rounded-xl py-2.5 pl-3.5 pr-10 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 font-medium transition-all shadow-sm"
               />
               {itinerarioUrl && (
                 <button
@@ -292,7 +292,7 @@ const LinksModal = ({
               <div className="flex justify-end pt-1">
                 <button
                   type="submit"
-                  className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-xs transition-all cursor-pointer"
+                  className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-sm transition-all cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" /> Adicionar Link
                 </button>

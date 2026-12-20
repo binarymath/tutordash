@@ -495,7 +495,8 @@ const App = () => {
       setGoogleAuth(nextState);
       if (nextState.isConnected) {
         setManualError(null);
-        queryClient.invalidateQueries();
+        queryClient.resetQueries();
+        queryClient.refetchQueries({ type: 'active' });
       }
     });
   }, [queryClient]);
@@ -514,15 +515,25 @@ const App = () => {
     }
   }, [config.studentsUrl]);
 
-  const loadAllData = async (silent = false) => {
-    if (!config.studentsUrl) {
+  const loadAllData = async (silent = false, overrideConfig = null) => {
+    const targetStudentsUrl = (overrideConfig?.studentsUrl ?? config.studentsUrl ?? '').trim();
+    if (!targetStudentsUrl) {
       if (!silent) {
         setManualError("O URL da Planilha de Tutoria (Base) é obrigatória.");
         setShowSettings(true);
       }
       return;
     }
+    setManualError(null);
+    if (overrideConfig) {
+      setTimeout(() => {
+        queryClient.invalidateQueries();
+        queryClient.refetchQueries({ type: 'active' });
+      }, 0);
+      return;
+    }
     await queryClient.invalidateQueries();
+    await queryClient.refetchQueries({ type: 'active' });
   };
 
   // ── Derivações computadas ──────────────────────────────────
@@ -1134,7 +1145,7 @@ const App = () => {
           renameProfile={renameProfile}
           onOpenLinksModal={() => setShowLinksModal(true)}
           onClose={() => setShowSettings(false)}
-          onLoad={() => loadAllData(false)}
+          onLoad={(savedConfig) => loadAllData(false, savedConfig)}
           isLoading={isLoading}
           onRevokeConsent={handleRevokeConsent}
         />
