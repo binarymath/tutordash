@@ -32,10 +32,17 @@ const notifyListeners = () => {
   });
 };
 
+const readEnvGoogleClientId = () => {
+  try {
+    const raw = import.meta.env.VITE_GOOGLE_CLIENT_ID;
+    return raw ? String(raw).trim() : '';
+  } catch {
+    return '';
+  }
+};
+
 export const getGoogleClientId = () => {
-  const envClientId = typeof import.meta !== 'undefined' && import.meta.env?.VITE_GOOGLE_CLIENT_ID
-    ? String(import.meta.env.VITE_GOOGLE_CLIENT_ID).trim()
-    : '';
+  const envClientId = readEnvGoogleClientId();
   if (envClientId) return envClientId;
 
   try {
@@ -47,11 +54,7 @@ export const getGoogleClientId = () => {
 };
 
 export const hasEnvGoogleClientId = () => {
-  return Boolean(
-    typeof import.meta !== 'undefined' &&
-    import.meta.env?.VITE_GOOGLE_CLIENT_ID &&
-    String(import.meta.env.VITE_GOOGLE_CLIENT_ID).trim()
-  );
+  return Boolean(readEnvGoogleClientId());
 };
 
 export const setCustomGoogleClientId = (clientId) => {

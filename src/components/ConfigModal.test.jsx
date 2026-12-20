@@ -158,7 +158,7 @@ describe('ConfigModal — botão Salvar', () => {
     expect(saveBtn).toBeDisabled();
   });
 
-  it('chama saveProfile, onLoad e onClose ao salvar', () => {
+  it('chama saveProfile, onLoad (com a configuração salva) e onClose ao salvar', () => {
     const saveProfile = vi.fn();
     const onLoad = vi.fn();
     const onClose = vi.fn();
@@ -168,6 +168,9 @@ describe('ConfigModal — botão Salvar', () => {
       studentsUrl: 'https://sheet.example/students',
     }));
     expect(onLoad).toHaveBeenCalledTimes(1);
+    expect(onLoad).toHaveBeenCalledWith(expect.objectContaining({
+      studentsUrl: 'https://sheet.example/students',
+    }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

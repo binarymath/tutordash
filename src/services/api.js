@@ -62,7 +62,7 @@ const fetchSpreadsheetBuffer = async (url, contextLabel = 'planilha') => {
 
     // Se o arquivo no Drive já for um .xlsx enviado (não nativo Google Sheets), baixa o binário direto
     if (res.status === 400) {
-      const mediaUrl = `https://www.googleapis.com/drive/v3/files/${cleanId}?alt=media`;
+      const mediaUrl = `https://www.googleapis.com/drive/v3/files/${cleanId}?alt=media&supportsAllDrives=true`;
       res = await fetch(mediaUrl, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
