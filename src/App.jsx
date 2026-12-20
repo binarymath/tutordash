@@ -579,7 +579,7 @@ const TutorDashApp = () => {
           queryClient.clear();
           setSelectedStudent(null);
           setSelectedTurma(null);
-          setManualError('Sessão Google encerrada automaticamente após 30 minutos de inatividade (segurança LGPD).');
+          setManualError('Sessão Google encerrada automaticamente após 30 minutos de inatividade.');
         }
       } else if (remaining <= WARNING_BEFORE_LOGOUT_MS) {
         setInactivityWarningSec(Math.ceil(remaining / 1000));
@@ -1347,7 +1347,7 @@ const TutorDashApp = () => {
         <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 flex flex-wrap items-center justify-center gap-3 text-xs font-bold text-amber-900 sticky top-16 z-20">
           <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
           <span>
-            Inatividade detectada: sua sessão será encerrada por segurança (LGPD) em {inactivityWarningSec}s.
+            Inatividade detectada: sua sessão será encerrada em {inactivityWarningSec}s.
           </span>
           <button
             type="button"
