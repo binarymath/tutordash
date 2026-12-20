@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import {
   X, Plus, ExternalLink, Trash2, Sheet, Link as LinkIcon,
-  CheckCircle2, AlertCircle, Sparkles, Globe
+  CheckCircle2, AlertCircle, Sparkles, Globe, FolderOpen
 } from 'lucide-react';
+import { sanitizeExternalUrl } from '../utils/helpers';
+import { getGoogleAuthState, openGoogleDrivePicker } from '../services/googleAuth';
 
 const LinksModal = ({
   isOpen,
@@ -19,6 +21,24 @@ const LinksModal = ({
   const [newTitle, setNewTitle] = useState('');
   const [newUrl, setNewUrl] = useState('');
   const [urlError, setUrlError] = useState('');
+  const [pickingField, setPickingField] = useState(null);
+  const googleAuth = getGoogleAuthState();
+
+  const handlePickSheet = async (field, label) => {
+    setUrlError('');
+    setPickingField(field);
+    try {
+      const picked = await openGoogleDrivePicker({ title: `Selecionar ${label}` });
+      if (picked?.url) {
+        if (field === 'disciplina') setDisciplinaUrl(picked.url);
+        if (field === 'itinerario') setItinerarioUrl(picked.url);
+      }
+    } catch (err) {
+      setUrlError(err?.message || 'Não foi possível abrir o Google Drive.');
+    } finally {
+      setPickingField(null);
+    }
+  };
 
   useEffect(() => {
     if (isOpen) {
@@ -48,9 +68,11 @@ const LinksModal = ({
       return;
     }
 
-    const validUrl = trimmedUrl.startsWith('http://') || trimmedUrl.startsWith('https://')
-      ? trimmedUrl
-      : `https://${trimmedUrl}`;
+    const validUrl = sanitizeExternalUrl(trimmedUrl);
+    if (!validUrl) {
+      setUrlError('Informe uma URL válida iniciada por https:// ou http://.');
+      return;
+    }
 
     setCustomLinks(prev => [
       ...prev,
@@ -164,15 +186,28 @@ const LinksModal = ({
                 <Sheet className="w-4 h-4 text-blue-600" />
                 Descritores Prova Paulista
               </label>
-              {isDisciplinaSheetConfigured ? (
-                <span className="text-[10px] font-black text-blue-700 bg-blue-100/90 border border-blue-300 px-2 py-0.5 rounded-full uppercase tracking-wider flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3 text-blue-600" /> Vinculada
-                </span>
-              ) : (
-                <span className="text-[10px] font-bold text-slate-500 bg-slate-200/70 px-2 py-0.5 rounded-full uppercase tracking-wider">
-                  Opcional
-                </span>
-              )}
+              <div className="flex items-center gap-2">
+                {googleAuth.canUsePicker && (
+                  <button
+                    type="button"
+                    onClick={() => handlePickSheet('disciplina', 'Descritores Prova Paulista')}
+                    disabled={pickingField === 'disciplina'}
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
+                  >
+                    <FolderOpen className="w-3 h-3" />
+                    {pickingField === 'disciplina' ? 'Abrindo...' : 'Selecionar do Drive'}
+                  </button>
+                )}
+                {isDisciplinaSheetConfigured ? (
+                  <span className="text-[10px] font-black text-blue-700 bg-blue-100/90 border border-blue-300 px-2 py-0.5 rounded-full uppercase tracking-wider flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3 text-blue-600" /> Vinculada
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-bold text-slate-500 bg-slate-200/70 px-2 py-0.5 rounded-full uppercase tracking-wider">
+                    Opcional
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="relative">
@@ -208,15 +243,28 @@ const LinksModal = ({
                 <Sheet className="w-4 h-4 text-blue-600" />
                 Itinerário Digital
               </label>
-              {isItinerarioConfigured ? (
-                <span className="text-[10px] font-black text-blue-700 bg-blue-100/90 border border-blue-300 px-2 py-0.5 rounded-full uppercase tracking-wider flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3 text-blue-600" /> Vinculada
-                </span>
-              ) : (
-                <span className="text-[10px] font-bold text-slate-500 bg-slate-200/70 px-2 py-0.5 rounded-full uppercase tracking-wider">
-                  Opcional
-                </span>
-              )}
+              <div className="flex items-center gap-2">
+                {googleAuth.canUsePicker && (
+                  <button
+                    type="button"
+                    onClick={() => handlePickSheet('itinerario', 'Itinerário Digital')}
+                    disabled={pickingField === 'itinerario'}
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
+                  >
+                    <FolderOpen className="w-3 h-3" />
+                    {pickingField === 'itinerario' ? 'Abrindo...' : 'Selecionar do Drive'}
+                  </button>
+                )}
+                {isItinerarioConfigured ? (
+                  <span className="text-[10px] font-black text-blue-700 bg-blue-100/90 border border-blue-300 px-2 py-0.5 rounded-full uppercase tracking-wider flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3 text-blue-600" /> Vinculada
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-bold text-slate-500 bg-slate-200/70 px-2 py-0.5 rounded-full uppercase tracking-wider">
+                    Opcional
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="relative">
@@ -312,15 +360,17 @@ const LinksModal = ({
                       <p className="text-[10px] text-slate-400 truncate">{link.url}</p>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
-                      <a
-                        href={link.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                        title="Abrir link em nova aba"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
+                      {sanitizeExternalUrl(link.url) && (
+                        <a
+                          href={sanitizeExternalUrl(link.url)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                          title="Abrir link em nova aba"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleRemoveCustomLink(link.id)}

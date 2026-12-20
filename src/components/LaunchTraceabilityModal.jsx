@@ -8,7 +8,7 @@ import {
   Check, ArrowUpDown, School,
   FileSpreadsheet, Eye
 } from 'lucide-react';
-import { parseGrade, formatDisciplina, formatBimestre, formatTurma, matchesBimestre, getBimestreNum, isStudentActive, formatPeriodLongLabel } from '../utils/helpers';
+import { parseGrade, formatDisciplina, formatBimestre, formatTurma, matchesBimestre, getBimestreNum, isStudentActive, formatPeriodLongLabel, formatStudentDisplayName } from '../utils/helpers';
 import { getXLSX } from '../services/api';
 
 // Verificação robusta de célula sem nota
@@ -31,7 +31,8 @@ const LaunchTraceabilityModal = ({
   conceitoData = [],
   selectedBimestre = '3',
   initialTurma = 'Todas',
-  onSelectStudent
+  onSelectStudent,
+  privacyMode = false,
 }) => {
   const [activeTab, setActiveTab] = useState('alunos'); // 'alunos' | 'turmas' | 'disciplinas'
   const [selectedTurma, setSelectedTurma] = useState(() => {
@@ -514,7 +515,7 @@ const LaunchTraceabilityModal = ({
 
       // Aba 1: Alunos com Notas a Preencher e Pendências
       const alunosRows = filteredAlunos.map(a => ({
-        'Nome do Aluno': a.nome,
+        'Nome do Aluno': formatStudentDisplayName(a.nome, privacyMode),
         'Turma': a.turma,
         'Tutor': a.tutor,
         'Notas a Lançar (Turma com notas)': a.furosDeDigitacao.map(f => f.disciplina).join(', ') || 'Nenhum',
@@ -908,7 +909,7 @@ const LaunchTraceabilityModal = ({
                                   {temFuros && (
                                     <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" title="Aluno aguardando nota nesta matéria" />
                                   )}
-                                  <span>{aluno.nome}</span>
+                                  <span>{formatStudentDisplayName(aluno.nome, privacyMode)}</span>
                                 </div>
                               </td>
 

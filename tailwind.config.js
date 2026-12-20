@@ -34,7 +34,7 @@ export default {
         }
       },
       fontFamily: {
-        sans: ['"Outfit"', 'sans-serif'],
+        sans: ['"Outfit"', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', 'sans-serif'],
       },
       backgroundImage: {
         'gradient-radial': 'radial-gradient(var(--tw-gradient-stops))',

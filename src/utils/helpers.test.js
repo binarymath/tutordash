@@ -448,14 +448,16 @@ describe('fetchWithFallback', () => {
     global.fetch = originalFetch;
   });
 
-  it('chama o proxy com a URL correta e retorna a resposta', async () => {
+  it('chama o proxy via POST sem expor URL na query string e retorna a resposta', async () => {
     const fakeResponse = { ok: true, text: async () => 'csv' };
     global.fetch = vi.fn().mockResolvedValue(fakeResponse);
 
     const res = await fetchWithFallback('https://docs.google.com/spreadsheets/d/ABC123/edit');
     expect(global.fetch).toHaveBeenCalled();
-    const calledUrl = global.fetch.mock.calls[0][0];
-    expect(calledUrl).toContain('/api/proxy?url=');
+    const [calledUrl, options] = global.fetch.mock.calls[0];
+    expect(calledUrl).toBe('/api/proxy');
+    expect(options.method).toBe('POST');
+    expect(JSON.parse(options.body).url).toBe('https://docs.google.com/spreadsheets/d/ABC123/edit');
     expect(res).toBe(fakeResponse);
   });
 
@@ -464,8 +466,8 @@ describe('fetchWithFallback', () => {
     global.fetch = vi.fn().mockResolvedValue(fakeResponse);
 
     await fetchWithFallback('https://docs.google.com/spreadsheets/d/AB C123/edit');
-    const calledUrl = global.fetch.mock.calls[0][0];
-    expect(calledUrl).not.toContain(' ');
+    const [, options] = global.fetch.mock.calls[0];
+    expect(JSON.parse(options.body).url).not.toContain(' ');
   });
 
   it('lança erro quando a resposta não é ok', async () => {

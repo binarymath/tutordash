@@ -80,6 +80,12 @@ const parseDriveApiError = async (res) => {
   }
 
   if (res.status === 404 || lowerReason.includes('notfound')) {
+    const authState = getGoogleAuthState();
+    if (authState.isMinimalScope) {
+      return createPrivateSheetError(
+        `No modo de acesso mínimo LGPD (drive.file), esta planilha ainda não foi autorizada para o TutorDash${emailHint}. Abra as Configurações e clique em "Selecionar do Drive" para autorizar somente este arquivo.`
+      );
+    }
     return createPrivateSheetError(
       `Planilha não encontrada para a conta conectada${emailHint}. Verifique se esta conta Google tem acesso ao arquivo ou conecte a conta correta.`
     );
@@ -146,11 +152,14 @@ const fetchSpreadsheetBuffer = async (url, contextLabel = 'planilha') => {
     fetchUrl = cleanUrl;
   }
 
-  const proxyUrl = fetchUrl.includes('/api/proxy?url=')
-    ? fetchUrl
-    : '/api/proxy?url=' + encodeURIComponent(fetchUrl);
-
-  const res = await fetch(proxyUrl);
+  // Envia a URL no corpo POST (evita exposição da URL da planilha em query strings/logs — LGPD)
+  const res = fetchUrl.includes('/api/proxy?url=')
+    ? await fetch(fetchUrl)
+    : await fetch('/api/proxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: fetchUrl }),
+      });
 
   if (res.status === 401 || res.status === 403) {
     throw createPrivateSheetError();
@@ -221,16 +230,18 @@ const fetchAndParseCSV = async (url) => {
       fetchUrl = cleanUrl;
     }
 
-    const proxyUrl = fetchUrl.includes('/api/proxy?url=')
-      ? fetchUrl
-      : '/api/proxy?url=' + encodeURIComponent(fetchUrl);
-
-    const res = await fetch(proxyUrl);
+    const res = fetchUrl.includes('/api/proxy?url=')
+      ? await fetch(fetchUrl)
+      : await fetch('/api/proxy', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: fetchUrl }),
+        });
     if (res.status === 401 || res.status === 403) {
       throw createPrivateSheetError();
     }
     if (!res.ok) {
-      throw new Error(`Proxy respondeu com status ${res.status} para: ${fetchUrl}`);
+      throw new Error(`Proxy respondeu com status ${res.status}.`);
     }
     const contentType = res.headers?.get?.('content-type') || '';
     if (contentType.toLowerCase().includes('text/html')) {
@@ -459,6 +470,11 @@ export const getEmbeddedNotesForUrl = (url) => {
 export const isUnifiedStudentsUrl = (url) => {
   if (!url) return false;
   return unifiedWorkbookByUrl.get(String(url).trim()) === true;
+};
+
+export const clearApiMemoryCaches = () => {
+  embeddedNotesByUrl.clear();
+  unifiedWorkbookByUrl.clear();
 };
 
 export const isUnifiedTutoriaWorkbook = (wb, XLSX) => {

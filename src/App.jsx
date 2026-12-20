@@ -1,11 +1,28 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { AlertCircle, X } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { AlertCircle, X, ShieldAlert } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { normalizeName, parseGrade, formatDisciplina, toScale10, getSerieFromTurma, formatTurma, resolveStudentActiveTurma, isStudentActive, getBimestreNum, formatPeriodLongLabel } from './utils/helpers';
+import {
+  readLgpdConsent,
+  readStoredConfigRaw,
+  writeStoredConfig,
+  isSharedComputerMode,
+  setSharedComputerMode,
+  readPrivacyMode,
+  writePrivacyMode,
+  wipeAllClientData,
+} from './utils/privacyStorage';
 import { buildChartDataMapao, buildChartDataProva } from './utils/buildChartData';
-import { getEmbeddedNotesForUrl } from './services/api';
-import { getGoogleAuthState, subscribeGoogleAuth, signInWithGoogle, preloadGoogleIdentityScript } from './services/googleAuth';
+import { getEmbeddedNotesForUrl, clearApiMemoryCaches } from './services/api';
+import {
+  getGoogleAuthState,
+  subscribeGoogleAuth,
+  signInWithGoogle,
+  signOutGoogle,
+  clearAllGoogleAuthData,
+  preloadGoogleIdentityScript,
+} from './services/googleAuth';
 import { useStudents } from './hooks/useStudents';
 import { useNotes } from './hooks/useNotes';
 import { useProvas } from './hooks/useProvas';
@@ -21,11 +38,21 @@ import Dashboard      from './components/Dashboard';
 import StudentProfile from './components/StudentProfile';
 import ClassProfile   from './components/ClassProfile';
 import LgpdBanner     from './components/LgpdBanner';
+import PrivacyPolicyModal from './components/PrivacyPolicyModal';
 import LowGradesReportModal from './components/LowGradesReportModal';
 import LaunchTraceabilityModal from './components/LaunchTraceabilityModal';
 
-const App = () => {
+const SHARED_INACTIVITY_MS = 15 * 60 * 1000; // 15 min no Modo Computador Compartilhado
+const OAUTH_INACTIVITY_MS = 30 * 60 * 1000;  // 30 min quando conectado via Google OAuth
+const WARNING_BEFORE_LOGOUT_MS = 60 * 1000;  // aviso 60 s antes de encerrar
+
+const TutorDashApp = () => {
   const queryClient = useQueryClient();
+
+  const [hasLgpdConsent, setHasLgpdConsent] = useState(() => readLgpdConsent().accepted);
+  const [sharedComputerMode, setSharedComputerModeState] = useState(() => isSharedComputerMode());
+  const [privacyMode, setPrivacyMode] = useState(() => readPrivacyMode());
+  const [inactivityWarningSec, setInactivityWarningSec] = useState(null);
 
   const [multiConfig, setMultiConfig] = useState(() => {
     const defaultProfileData = {
@@ -39,7 +66,7 @@ const App = () => {
     };
 
     try {
-      const saved = localStorage.getItem('tutorDashConfig');
+      const saved = readStoredConfigRaw();
       if (!saved) return defaultData;
 
       const parsed = JSON.parse(saved);
@@ -85,8 +112,9 @@ const App = () => {
   });
 
   useEffect(() => {
-    localStorage.setItem('tutorDashConfig', JSON.stringify(multiConfig));
-  }, [multiConfig]);
+    // LGPD: só grava configurações após o aceite explícito; em modo compartilhado usa apenas sessionStorage
+    writeStoredConfig(multiConfig, { hasConsent: hasLgpdConsent, sharedMode: sharedComputerMode });
+  }, [multiConfig, hasLgpdConsent, sharedComputerMode]);
 
   const changeProfile = (nome) => {
     if (nome === multiConfig.activeProfile) return;
@@ -207,25 +235,35 @@ const App = () => {
     ...(multiConfig.profiles[activeProfile] || {})
   };
 
-  const [hasLgpdConsent, setHasLgpdConsent] = useState(() => {
-    try {
-      return localStorage.getItem('tutordash_lgpd_consent') === 'true';
-    } catch {
-      return false;
-    }
-  });
+  const handleToggleSharedComputerMode = useCallback((nextEnabled) => {
+    const enabled = setSharedComputerMode(nextEnabled, multiConfig);
+    setSharedComputerModeState(enabled);
+  }, [multiConfig]);
 
-  const handleRevokeConsent = () => {
+  const handleTogglePrivacyMode = useCallback(() => {
+    setPrivacyMode((prev) => {
+      const next = !prev;
+      writePrivacyMode(next);
+      return next;
+    });
+  }, []);
+
+  const handleRevokeConsent = useCallback(() => {
     try {
-      localStorage.removeItem('tutordash_lgpd_consent');
-      localStorage.removeItem('tutorDashConfig');
+      clearAllGoogleAuthData();
+      clearApiMemoryCaches();
+      queryClient.cancelQueries();
+      queryClient.clear();
+      wipeAllClientData();
     } catch (e) {
       console.warn('Erro ao limpar dados locais', e);
     }
     setHasLgpdConsent(false);
+    setSharedComputerModeState(false);
+    setPrivacyMode(false);
     setShowSettings(false);
     window.location.reload();
-  };
+  }, [queryClient]);
 
   const [showSettings,          setShowSettings]          = useState(false);
   const [showLinksModal,         setShowLinksModal]        = useState(false);
@@ -491,7 +529,10 @@ const App = () => {
   const [googleAuth, setGoogleAuth] = useState(() => getGoogleAuthState());
 
   useEffect(() => {
-    preloadGoogleIdentityScript();
+    // Carrega o SDK do Google Identity Services apenas após o aceite LGPD
+    if (hasLgpdConsent) {
+      preloadGoogleIdentityScript();
+    }
     return subscribeGoogleAuth((nextState) => {
       setGoogleAuth(nextState);
       if (nextState.isConnected) {
@@ -500,7 +541,56 @@ const App = () => {
         queryClient.refetchQueries({ type: 'active' });
       }
     });
-  }, [queryClient]);
+  }, [queryClient, hasLgpdConsent]);
+
+  // ── Timeout automático por inatividade (LGPD — Art. 46 / PCs compartilhados) ──
+  const lastActivityRef = useRef(Date.now());
+
+  useEffect(() => {
+    const shouldMonitor = hasLgpdConsent && (sharedComputerMode || googleAuth.isConnected);
+    if (!shouldMonitor) {
+      setInactivityWarningSec(null);
+      return undefined;
+    }
+
+    const timeoutMs = sharedComputerMode ? SHARED_INACTIVITY_MS : OAUTH_INACTIVITY_MS;
+    lastActivityRef.current = Date.now();
+
+    const markActive = () => {
+      lastActivityRef.current = Date.now();
+      setInactivityWarningSec((prev) => (prev !== null ? null : prev));
+    };
+
+    const events = ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'];
+    events.forEach((ev) => window.addEventListener(ev, markActive, { passive: true }));
+
+    const interval = setInterval(() => {
+      const remaining = timeoutMs - (Date.now() - lastActivityRef.current);
+      if (remaining <= 0) {
+        setInactivityWarningSec(null);
+        if (sharedComputerMode) {
+          handleRevokeConsent();
+        } else {
+          signOutGoogle();
+          clearApiMemoryCaches();
+          queryClient.cancelQueries();
+          queryClient.clear();
+          setSelectedStudent(null);
+          setSelectedTurma(null);
+          setManualError('Sessão Google encerrada automaticamente após 30 minutos de inatividade (segurança LGPD).');
+        }
+      } else if (remaining <= WARNING_BEFORE_LOGOUT_MS) {
+        setInactivityWarningSec(Math.ceil(remaining / 1000));
+      } else {
+        setInactivityWarningSec((prev) => (prev !== null ? null : prev));
+      }
+    }, 1000);
+
+    return () => {
+      clearInterval(interval);
+      events.forEach((ev) => window.removeEventListener(ev, markActive));
+    };
+  }, [hasLgpdConsent, sharedComputerMode, googleAuth.isConnected, handleRevokeConsent, queryClient]);
 
   const queryError = errorStudents || errorNotes || errorProvas || errorConceitos;
   const isPrivateSheetError = Boolean(
@@ -1149,6 +1239,8 @@ const App = () => {
           onLoad={(savedConfig) => loadAllData(false, savedConfig)}
           isLoading={isLoading}
           onRevokeConsent={handleRevokeConsent}
+          sharedComputerMode={sharedComputerMode}
+          onToggleSharedComputerMode={handleToggleSharedComputerMode}
         />
       )}
 
@@ -1172,6 +1264,7 @@ const App = () => {
           initialPeriod={lowGradesInitialPeriod}
           initialTurma={lowGradesInitialTurma}
           initialTutor={lowGradesInitialTutor}
+          privacyMode={privacyMode}
           onClose={() => setShowLowGradesModal(false)}
           onSelectStudent={(nome) => {
             setSelectedStudent(nome);
@@ -1189,6 +1282,7 @@ const App = () => {
           conceitoData={conceitoData}
           selectedBimestre={traceabilityPeriod}
           initialTurma={traceabilityTurma}
+          privacyMode={privacyMode}
           onSelectStudent={(nome) => {
             setSelectedStudent(nome);
             setSelectedTurma(null);
@@ -1219,7 +1313,34 @@ const App = () => {
         showStickyName={showStickyName}
         showActions={hasLgpdConsent && data.length > 0}
         hasLgpdConsent={hasLgpdConsent}
+        privacyMode={privacyMode}
+        onTogglePrivacyMode={handleTogglePrivacyMode}
+        sharedComputerMode={sharedComputerMode}
+        onEndSharedSession={() => {
+          if (window.confirm('Encerrar sessão compartilhada e limpar todos os dados e login Google desta aba?')) {
+            handleRevokeConsent();
+          }
+        }}
       />
+
+      {inactivityWarningSec !== null && (
+        <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 flex flex-wrap items-center justify-center gap-3 text-xs font-bold text-amber-900 sticky top-16 z-20">
+          <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>
+            Inatividade detectada: sua sessão será encerrada por segurança (LGPD) em {inactivityWarningSec}s.
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              lastActivityRef.current = Date.now();
+              setInactivityWarningSec(null);
+            }}
+            className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer"
+          >
+            Continuar conectado
+          </button>
+        </div>
+      )}
 
       <main className={`w-full ${selectedTurma ? 'px-2 sm:px-4 lg:px-6 py-4' : 'px-4 sm:px-6 lg:px-8 xl:px-10 2xl:px-12 py-6'}`}>
         {!hasLgpdConsent ? (
@@ -1245,6 +1366,7 @@ const App = () => {
                 disciplinaError={errorDisciplina}
                 hasDisciplinaUrl={!!config.disciplinaUrl}
                 onOpenLinksModal={() => setShowLinksModal(true)}
+                privacyMode={privacyMode}
                 onSelectStudent={(nome) => {
                   setSelectedStudent(nome);
                   setSelectedTurma(null);
@@ -1261,6 +1383,7 @@ const App = () => {
                 hasProvaUrl={!!config.provaUrl}
                 hasItinerarioUrl={!!config.itinerarioUrl}
                 onOpenSettings={() => setShowSettings(true)}
+                privacyMode={privacyMode}
                 sortedData={sortedData}
                 filterMode={filterMode}
                 setFilterMode={setFilterMode}
@@ -1333,6 +1456,7 @@ const App = () => {
                 itinerarioData={itinerarioData}
                 hasItinerarioUrl={!!config.itinerarioUrl}
                 allStudents={allStudents}
+                privacyMode={privacyMode}
               />
             )}
           </div>
@@ -1411,10 +1535,35 @@ const App = () => {
           </a>
         )}
 
-        {!hasLgpdConsent && <LgpdBanner onAccept={() => setHasLgpdConsent(true)} />}
+        {!hasLgpdConsent && (
+          <LgpdBanner
+            onAccept={({ sharedMode } = {}) => {
+              setSharedComputerModeState(Boolean(sharedMode));
+              setHasLgpdConsent(true);
+            }}
+          />
+        )}
       </main>
     </div>
   );
+};
+
+const App = () => {
+  const pathname = typeof window !== 'undefined' ? window.location.pathname.replace(/\/+$/, '') : '';
+  const isPublicLegalRoute = pathname === '/privacidade' || pathname === '/termos';
+
+  if (isPublicLegalRoute) {
+    return (
+      <PrivacyPolicyModal
+        standalone
+        onClose={() => {
+          window.location.assign('/');
+        }}
+      />
+    );
+  }
+
+  return <TutorDashApp />;
 };
 
 export default App;

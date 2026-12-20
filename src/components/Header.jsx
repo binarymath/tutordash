@@ -4,9 +4,11 @@
 import React, { useState } from 'react';
 import {
   LayoutDashboard, ChevronLeft, ChevronRight,
-  RefreshCw, ExternalLink, Settings, Plus, Pencil
+  RefreshCw, ExternalLink, Settings, Plus, Pencil,
+  Eye, EyeOff, LogOut
 } from 'lucide-react';
 import PromptModal from './PromptModal';
+import { sanitizeExternalUrl, formatStudentDisplayName } from '../utils/helpers';
 
 const Header = ({
   selectedStudent, studentProfile, prevStudent, nextStudent,
@@ -14,7 +16,11 @@ const Header = ({
   activeProfile, profiles, onChangeProfile, onRenameProfile, onCreateProfile,
   onOpenSettings, onOpenLinksModal, showStickyName,
   hasLgpdConsent = true,
-  showActions = true
+  showActions = true,
+  privacyMode = false,
+  onTogglePrivacyMode,
+  sharedComputerMode = false,
+  onEndSharedSession,
 }) => {
   const [renamingProfile, setRenamingProfile] = useState(null);
   const [isCreatingProfile, setIsCreatingProfile] = useState(false);
@@ -103,7 +109,7 @@ const Header = ({
               <ChevronLeft className="w-4 h-4" />
             </button>
             <span className="text-[14px] font-black text-slate-800 whitespace-nowrap max-w-[130px] sm:max-w-[300px] truncate">
-              {studentProfile?.nome}
+              {formatStudentDisplayName(studentProfile?.nome, privacyMode)}
             </span>
             <button
               onClick={() => nextStudent && setSelectedStudent(nextStudent)}
@@ -130,22 +136,62 @@ const Header = ({
           )}
           {hasLgpdConsent && showActions && (
             <>
+              {/* Botão Modo Privacidade / Apresentação (mascara nomes de estudantes — LGPD) */}
+              {onTogglePrivacyMode && (
+                <button
+                  type="button"
+                  onClick={onTogglePrivacyMode}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                    privacyMode
+                      ? 'bg-amber-50 text-amber-800 border-amber-300 shadow-xs'
+                      : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border-slate-200'
+                  }`}
+                  title={
+                    privacyMode
+                      ? 'Modo Privacidade ativo (nomes dos estudantes mascarados para apresentações). Clique para desativar.'
+                      : 'Ativar Modo Privacidade (mascarar nomes de estudantes em projeções/reuniões)'
+                  }
+                  aria-label="Alternar Modo Privacidade"
+                  aria-pressed={privacyMode}
+                >
+                  {privacyMode ? <EyeOff className="w-3.5 h-3.5 text-amber-700" /> : <Eye className="w-3.5 h-3.5 text-slate-500" />}
+                  <span className="hidden md:inline">{privacyMode ? 'Privacidade ON' : 'Privacidade'}</span>
+                </button>
+              )}
+
+              {/* Encerramento rápido no Modo Computador Compartilhado */}
+              {sharedComputerMode && onEndSharedSession && (
+                <button
+                  type="button"
+                  onClick={onEndSharedSession}
+                  className="flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 px-2.5 py-1.5 rounded-xl text-xs font-bold border border-rose-200 transition-all cursor-pointer"
+                  title="Modo Computador Compartilhado ativo — clique para encerrar sessão e limpar tudo agora"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span className="hidden lg:inline">Encerrar Sessão</span>
+                </button>
+              )}
+
               {/* Links adicionais rápidos para este período */}
               {config?.customLinks && config.customLinks.length > 0 && (
                 <div className="hidden xl:flex items-center gap-1.5">
-                  {config.customLinks.slice(0, 2).map(link => (
-                    <a
-                      key={link.id}
-                      href={link.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-1 bg-slate-50 hover:bg-slate-100 text-slate-700 px-2.5 py-1.5 rounded-xl text-xs font-bold border border-slate-200 shadow-sm transition-all max-w-[130px] truncate"
-                      title={`${link.title} (${link.url})`}
-                    >
-                      <ExternalLink className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                      <span className="truncate">{link.title}</span>
-                    </a>
-                  ))}
+                  {config.customLinks.slice(0, 2).map(link => {
+                    const safeHref = sanitizeExternalUrl(link.url);
+                    if (!safeHref) return null;
+                    return (
+                      <a
+                        key={link.id}
+                        href={safeHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1 bg-slate-50 hover:bg-slate-100 text-slate-700 px-2.5 py-1.5 rounded-xl text-xs font-bold border border-slate-200 shadow-sm transition-all max-w-[130px] truncate"
+                        title={`${link.title} (${safeHref})`}
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                        <span className="truncate">{link.title}</span>
+                      </a>
+                    );
+                  })}
                 </div>
               )}
 
@@ -157,9 +203,9 @@ const Header = ({
               >
                 <Plus className="w-4 h-4 text-blue-600" /> Adicionar
               </button>
-              {config?.formLink && (
+              {sanitizeExternalUrl(config?.formLink) && (
                 <a
-                  href={config.formLink}
+                  href={sanitizeExternalUrl(config.formLink)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center gap-2 bg-gradient-to-b from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold border border-blue-600 border-b-[3px] border-b-blue-800 shadow-sm hover:shadow active:border-b active:translate-y-[2px] transition-all cursor-pointer"
