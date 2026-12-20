@@ -101,6 +101,16 @@ describe('LGPD & Segurança — Consentimento, Modo Compartilhado e Limpeza Tota
     expect(localStorage.getItem(STORAGE_KEYS.CONSENT)).toBeNull();
   });
 
+  it('usa drive.readonly sem Picker API Key e drive.file automaticamente quando Picker API Key está configurada', () => {
+    setCustomGoogleClientId('1234567890-abc.apps.googleusercontent.com');
+    setCustomGoogleApiKey('');
+    expect(getGoogleAuthState().scopeMode).toBe('drive.readonly');
+
+    setCustomGoogleApiKey('AIzaPickerKey');
+    expect(getGoogleAuthState().scopeMode).toBe('drive.file');
+    expect(getGoogleAuthState().canUsePicker).toBe(true);
+  });
+
   it('mantém credenciais Google fora do localStorage no Modo Computador Compartilhado', () => {
     saveLgpdConsent({ sharedMode: true });
     setCustomGoogleClientId('999999-shared.apps.googleusercontent.com');
