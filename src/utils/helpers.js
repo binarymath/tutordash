@@ -2,6 +2,45 @@
 // utils/helpers.js — Funções puras reutilizáveis do TutorDash
 // ─────────────────────────────────────────────────────────────
 
+export const escapeHtml = (text) =>
+  String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+export const sanitizeExternalUrl = (rawUrl) => {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  const withProto = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? '' : `https://${trimmed}`);
+  if (!withProto) return '';
+  try {
+    const parsed = new URL(withProto);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+};
+
+export const maskStudentName = (name) => {
+  if (!name) return '';
+  const connectors = new Set(['da', 'de', 'do', 'das', 'dos', 'e']);
+  const parts = String(name).trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '';
+  return parts
+    .filter((part, idx) => idx === 0 || !connectors.has(part.toLowerCase()))
+    .map((part) => `${part[0].toUpperCase()}.`)
+    .join(' ');
+};
+
+export const formatStudentDisplayName = (name, privacyMode = false) =>
+  privacyMode ? maskStudentName(name) : (name || '');
+
 export const normalizeName = (name) => {
   if (!name) return '';
   return String(name)
@@ -418,24 +457,23 @@ export const fetchWithFallback = async (url) => {
   const cleanUrl = url.trim();
   let fetchUrl = cleanUrl;
 
-  const idMatch = cleanUrl.match(/\/d\/([^/\s]+)/);
+  const idMatch = cleanUrl.match(/\/d\/([^/]+)/);
   if (idMatch) {
     const cleanId = idMatch[1].replace(/\s+/g, '');
     // Preserva o restante da URL original após o ID
     fetchUrl = cleanUrl.replace(idMatch[1], cleanId);
   }
 
-  // Passa pela Vercel Edge sem cache-busting (_t ou cache:'no-store'):
-  // o s-maxage definido no proxy permite que a CDN sirva da cache por 60 s,
-  // reduzindo latência e evitando hits desnecessários ao Google.
-  // Nota: NÃO adicionamos _t aqui — uma URL estável é condição obrigatória
-  // para o cache de Edge funcionar.
-  const proxyUrl = `/api/proxy?url=${encodeURIComponent(fetchUrl)}`;
-  const res = await fetch(proxyUrl);
+  // Envia a URL no corpo POST (sem query string e sem cache em CDN — LGPD)
+  const res = await fetch('/api/proxy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: fetchUrl }),
+  });
   if (!res.ok) {
     throw new Error(
       `Não foi possível carregar a planilha (status ${res.status}). ` +
-      'Verifique se o link está correto e se a planilha está pública.'
+      'Verifique se o link está correto ou conecte sua conta Google.'
     );
   }
   return res;
@@ -978,7 +1016,8 @@ export const validateMapaoCoverage = (conceitoData = [], tutoradosCount = 0, sho
     return { isMatching: false, mapaoCount: 0, tutoradosCount, message: 'Mapão não carregado' };
   }
 
-  // Quando todos os alunos estão inclusos (operação normal), mantém o console limpo
+  // Quando todos os alunos estão inclusos (operação normal), mantém o console limpo.
+  // Por conformidade com a LGPD, nomes pessoais de estudantes não são exibidos no console.
   if (details.isMatching) {
     if (verbose) {
       const extra = (details.tutoradosCount > details.mapaoCount && details.mapaoCount > 0)
@@ -990,19 +1029,6 @@ export const validateMapaoCoverage = (conceitoData = [], tutoradosCount = 0, sho
     console.warn(
       `Atenção (Turma: ${details.turma}): Nem todos os alunos do mapão estão inclusos (Mapão: ${details.mapaoCount} vs Tutorados: ${details.tutoradosCount})`
     );
-
-    if (details.diagnostico && details.diagnostico.length > 0) {
-      console.group(`[TutorDash Diagnóstico] Lista dos ${details.diagnostico.length} alunos divergentes da Turma ${details.turma}`);
-      console.table(details.diagnostico.map(d => ({
-        'Aluno': d.aluno,
-        'Turma Mapão': d.turmaMapao,
-        'Status Mapão': d.statusMapao,
-        'Turma Sistema': d.turmaSistema,
-        'Status Sistema': d.statusSistema,
-        'Causa': d.causa
-      })));
-      console.groupEnd();
-    }
   }
 
   return details;

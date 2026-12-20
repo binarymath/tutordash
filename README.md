@@ -23,6 +23,7 @@ Bem-vindo ao **TutorDash**! Este documento está dividido em duas partes para at
 
 1. [👩‍🏫 Seção 1: Para Educadores e Gestores](#educadores)
    - [Recursos Essenciais](#recursos)
+   - [🔒 Privacidade e Conformidade LGPD](./LGPD_GOVERNANCA.md)
 2. [👨‍💻 Seção 2: Para Desenvolvedores e Mantenedores](#devs)
    - [Stack Tecnológico](#stack)
    - [Arquitetura de Dados](#arquitetura)

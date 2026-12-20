@@ -2,7 +2,7 @@
 // components/ConfigModal.jsx — Centro de Controle 360° do Sistema
 // ─────────────────────────────────────────────────────────────
 import React, { useState, useEffect } from 'react';
-import { X, Settings, BookMarked, Loader2, Plus, CheckCircle2, AlertCircle, ShieldCheck, Trash2, Pencil, Lock, LogOut } from 'lucide-react';
+import { X, Settings, BookMarked, Loader2, Plus, CheckCircle2, AlertCircle, ShieldCheck, Trash2, Pencil, Lock, LogOut, FolderOpen, MonitorOff } from 'lucide-react';
 import PrivacyPolicyModal from './PrivacyPolicyModal';
 import PromptModal from './PromptModal';
 import { isUnifiedStudentsUrl, inspectStudentsSpreadsheetFormat } from '../services/api';
@@ -12,6 +12,9 @@ import {
   signInWithGoogle,
   signOutGoogle,
   setCustomGoogleClientId,
+  setCustomGoogleApiKey,
+  setGoogleScopeMode,
+  openGoogleDrivePicker,
 } from '../services/googleAuth';
 
 // Função de validação inteligente de links em tempo real
@@ -103,15 +106,31 @@ const validateUrl = (url, type = 'sheet') => {
   };
 };
 
-const ConfigModal = ({ activeProfile, profiles, changeProfile, saveProfile, deleteProfile, renameProfile, onOpenLinksModal, onClose, onLoad, isLoading, onRevokeConsent }) => {
+const ConfigModal = ({
+  activeProfile,
+  profiles,
+  changeProfile,
+  saveProfile,
+  deleteProfile,
+  renameProfile,
+  onOpenLinksModal,
+  onClose,
+  onLoad,
+  isLoading,
+  onRevokeConsent,
+  sharedComputerMode = false,
+  onToggleSharedComputerMode,
+}) => {
   const [showPolicyModal, setShowPolicyModal] = useState(false);
   const [promptModal, setPromptModal] = useState(null);
   const [unifiedStatusByUrl, setUnifiedStatusByUrl] = useState({});
   const [googleAuth, setGoogleAuth] = useState(() => getGoogleAuthState());
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
+  const [pickingField, setPickingField] = useState(null);
   const [googleError, setGoogleError] = useState('');
   const [showClientIdSetup, setShowClientIdSetup] = useState(false);
   const [clientIdInput, setClientIdInput] = useState(() => getGoogleAuthState().clientId || '');
+  const [apiKeyInput, setApiKeyInput] = useState(() => getGoogleAuthState().apiKey || '');
   // Local state para editar as urls da aba atual antes de salvar
   const [localConfig, setLocalConfig] = useState(profiles[activeProfile] || { studentsUrl: '', notesUrl: '', provaUrl: '', conceitoUrl: '', formLink: '', disciplinaUrl: '', itinerarioUrl: '', customLinks: [] });
 
@@ -138,9 +157,25 @@ const ConfigModal = ({ activeProfile, profiles, changeProfile, saveProfile, dele
 
   const handleSaveClientId = () => {
     setCustomGoogleClientId(clientIdInput);
+    setCustomGoogleApiKey(apiKeyInput);
     setGoogleError('');
     if (clientIdInput.trim()) {
       setShowClientIdSetup(false);
+    }
+  };
+
+  const handlePickFromDrive = async (fieldKey, label) => {
+    setGoogleError('');
+    setPickingField(fieldKey);
+    try {
+      const picked = await openGoogleDrivePicker({ title: `Selecionar ${label}` });
+      if (picked?.url) {
+        setLocalConfig((prev) => ({ ...prev, [fieldKey]: picked.url }));
+      }
+    } catch (err) {
+      setGoogleError(err?.message || 'Não foi possível selecionar a planilha no Google Drive.');
+    } finally {
+      setPickingField(null);
     }
   };
 
@@ -360,14 +395,16 @@ const ConfigModal = ({ activeProfile, profiles, changeProfile, saveProfile, dele
                     </span>
                     {googleAuth.isConnected && (
                       <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-full">
-                        Conectado
+                        Conectado {googleAuth.isMinimalScope ? '• Mínimo LGPD (drive.file)' : '• Leitura ampla'}
                       </span>
                     )}
                   </div>
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     {googleAuth.isConnected
-                      ? `Conectado${googleAuth.email ? ` como ${googleAuth.email}` : ''} (somente leitura). Planilhas privadas do seu Drive serão carregadas sem torná-las públicas.`
-                      : 'Conecte sua conta Google em modo somente leitura para carregar links privados do Drive sem torná-los públicos.'}
+                      ? googleAuth.isMinimalScope
+                        ? `Conectado${googleAuth.email ? ` como ${googleAuth.email}` : ''} em modo mínimo LGPD (drive.file). Use "Selecionar do Drive" nos campos abaixo para autorizar apenas as planilhas escolhidas.`
+                        : `Conectado${googleAuth.email ? ` como ${googleAuth.email}` : ''} (somente leitura). Planilhas privadas do seu Drive serão carregadas sem torná-las públicas.`
+                      : 'Conecte sua conta Google para carregar planilhas privadas sem torná-las públicas (padrão recomendado pela LGPD — Art. 6º, III e Art. 46).'}
                   </p>
                 </div>
               </div>
@@ -404,25 +441,77 @@ const ConfigModal = ({ activeProfile, profiles, changeProfile, saveProfile, dele
               </div>
             </div>
 
-            {!googleAuth.isConnected && showClientIdSetup && !googleAuth.hasEnvClientId && (
-              <div className="mt-3 pt-3 border-t border-slate-200/80 space-y-2">
+            {!googleAuth.isConnected && googleAuth.hasClientId && (
+              <div className="mt-3 pt-2.5 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-[11px] text-slate-600">
+                  <span className="font-bold text-slate-700">Escopo de acesso:</span>
+                  <button
+                    type="button"
+                    onClick={() => setGoogleScopeMode('drive.file')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer ${
+                      googleAuth.scopeMode === 'drive.file'
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                        : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Mínimo LGPD (drive.file + Picker)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGoogleScopeMode('drive.readonly')}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer ${
+                      googleAuth.scopeMode === 'drive.readonly'
+                        ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                        : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    Leitura por link (legado)
+                  </button>
+                </div>
+                {!googleAuth.hasEnvApiKey && (
+                  <button
+                    type="button"
+                    onClick={() => setShowClientIdSetup((v) => !v)}
+                    className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                  >
+                    {showClientIdSetup ? 'Ocultar chaves Google' : 'Configurar Picker API Key'}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {!googleAuth.isConnected && showClientIdSetup && (!googleAuth.hasEnvClientId || !googleAuth.hasEnvApiKey) && (
+              <div className="mt-3 pt-3 border-t border-slate-200/80 space-y-2.5">
                 <p className="text-[11px] text-slate-600 leading-relaxed">
-                  Para habilitar o login com Google, informe seu <strong>OAuth 2.0 Client ID (Web)</strong> do Google Cloud Console (ou configure <code className="px-1 py-0.5 rounded bg-slate-200/70 text-[10px]">VITE_GOOGLE_CLIENT_ID</code> na Vercel com a Google Drive API ativa):
+                  Configure seu <strong>OAuth 2.0 Client ID (Web)</strong> e a <strong>Google Picker API Key</strong> (ou defina <code className="px-1 py-0.5 rounded bg-slate-200/70 text-[10px]">VITE_GOOGLE_CLIENT_ID</code> e <code className="px-1 py-0.5 rounded bg-slate-200/70 text-[10px]">VITE_GOOGLE_API_KEY</code> na Vercel com Drive API e Picker API ativas):
                 </p>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    type="text"
-                    value={clientIdInput}
-                    onChange={e => setClientIdInput(e.target.value)}
-                    placeholder="Ex: 1234567890-abcdef.apps.googleusercontent.com"
-                    className="flex-1 bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {!googleAuth.hasEnvClientId && (
+                    <input
+                      type="text"
+                      value={clientIdInput}
+                      onChange={e => setClientIdInput(e.target.value)}
+                      placeholder="Client ID: 1234567890-abc.apps.googleusercontent.com"
+                      className="bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
+                    />
+                  )}
+                  {!googleAuth.hasEnvApiKey && (
+                    <input
+                      type="text"
+                      value={apiKeyInput}
+                      onChange={e => setApiKeyInput(e.target.value)}
+                      placeholder="Google Picker API Key (opcional para drive.file)"
+                      className="bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
+                    />
+                  )}
+                </div>
+                <div className="flex justify-end">
                   <button
                     type="button"
                     onClick={handleSaveClientId}
                     className="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-900 text-white transition-all cursor-pointer shrink-0"
                   >
-                    Salvar Client ID
+                    Salvar Credenciais Google
                   </button>
                 </div>
               </div>
@@ -434,7 +523,50 @@ const ConfigModal = ({ activeProfile, profiles, changeProfile, saveProfile, dele
                 <span>{googleError}</span>
               </p>
             )}
+
+            {!googleAuth.isConnected && Boolean(localConfig.studentsUrl || localConfig.conceitoUrl || localConfig.notesUrl) && (
+              <div className="mt-3 pt-2.5 border-t border-amber-200/70 flex items-start gap-2 text-[11px] text-amber-800 bg-amber-50/70 rounded-xl p-2.5">
+                <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong>Recomendação LGPD (Art. 14 e Art. 46):</strong> evite deixar planilhas com dados de estudantes em modo público (<em>"Qualquer pessoa com o link"</em>). Conecte sua conta Google acima para manter as planilhas restritas à equipe escolar.
+                </span>
+              </div>
+            )}
           </div>
+
+          {/* Modo Computador Compartilhado */}
+          {onToggleSharedComputerMode && (
+            <div className={`rounded-2xl border p-3.5 flex items-center justify-between gap-3 transition-all ${
+              sharedComputerMode
+                ? 'border-amber-200 bg-amber-50/50'
+                : 'border-slate-200/80 bg-white'
+            }`}>
+              <div className="flex items-start gap-2.5">
+                <MonitorOff className={`w-4 h-4 shrink-0 mt-0.5 ${sharedComputerMode ? 'text-amber-700' : 'text-slate-500'}`} />
+                <div>
+                  <p className="text-xs font-bold text-slate-800">Modo Computador Compartilhado</p>
+                  <p className="text-[11px] text-slate-500">
+                    Salva configurações apenas na aba atual (<code>sessionStorage</code>) e encerra automaticamente após 15 min de inatividade.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={sharedComputerMode}
+                onClick={() => onToggleSharedComputerMode(!sharedComputerMode)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                  sharedComputerMode ? 'bg-amber-500' : 'bg-slate-200'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                    sharedComputerMode ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          )}
 
           {/* 1. Tutoria (Base Principal) */}
           <div className={`rounded-2xl border-2 p-5 shadow-sm transition-all bg-gradient-to-b from-blue-50/40 via-white to-white ${
@@ -462,6 +594,17 @@ const ConfigModal = ({ activeProfile, profiles, changeProfile, saveProfile, dele
                 <span className="text-[10px] font-black text-blue-700 bg-blue-100/80 border border-blue-200 px-2.5 py-0.5 rounded-full uppercase tracking-wider">
                   Obrigatória
                 </span>
+                {googleAuth.canUsePicker && (
+                  <button
+                    type="button"
+                    onClick={() => handlePickFromDrive('studentsUrl', 'Planilha de Tutoria')}
+                    disabled={pickingField === 'studentsUrl'}
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
+                  >
+                    <FolderOpen className="w-3 h-3" />
+                    {pickingField === 'studentsUrl' ? 'Abrindo...' : 'Selecionar do Drive'}
+                  </button>
+                )}
               </div>
             </div>
             <div className="relative">
@@ -529,6 +672,17 @@ const ConfigModal = ({ activeProfile, profiles, changeProfile, saveProfile, dele
                 <span className="text-[10px] font-bold text-slate-500 bg-slate-200/60 px-2 py-0.5 rounded-full uppercase tracking-wider">
                   Diário
                 </span>
+                {googleAuth.canUsePicker && (
+                  <button
+                    type="button"
+                    onClick={() => handlePickFromDrive('notesUrl', 'Planilha de Anotações')}
+                    disabled={pickingField === 'notesUrl'}
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
+                  >
+                    <FolderOpen className="w-3 h-3" />
+                    {pickingField === 'notesUrl' ? 'Abrindo...' : 'Selecionar do Drive'}
+                  </button>
+                )}
               </div>
             </div>
             <div className="relative">
@@ -592,6 +746,17 @@ const ConfigModal = ({ activeProfile, profiles, changeProfile, saveProfile, dele
                 <span className="text-[10px] font-bold text-slate-500 bg-slate-200/60 px-2 py-0.5 rounded-full uppercase tracking-wider">
                   Avaliação
                 </span>
+                {googleAuth.canUsePicker && (
+                  <button
+                    type="button"
+                    onClick={() => handlePickFromDrive('provaUrl', 'Planilha Prova Paulista')}
+                    disabled={pickingField === 'provaUrl'}
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
+                  >
+                    <FolderOpen className="w-3 h-3" />
+                    {pickingField === 'provaUrl' ? 'Abrindo...' : 'Selecionar do Drive'}
+                  </button>
+                )}
               </div>
             </div>
             <div className="relative">
@@ -654,6 +819,17 @@ const ConfigModal = ({ activeProfile, profiles, changeProfile, saveProfile, dele
                 <span className="bg-amber-100 text-amber-800 text-[10px] font-black px-2.5 py-1 rounded-lg uppercase tracking-wider flex items-center gap-1.5 border border-amber-200/80">
                   <BookMarked className="w-3.5 h-3.5 text-amber-700" /> Mapão da SED
                 </span>
+                {googleAuth.canUsePicker && (
+                  <button
+                    type="button"
+                    onClick={() => handlePickFromDrive('conceitoUrl', 'Planilha Mapão SED')}
+                    disabled={pickingField === 'conceitoUrl'}
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
+                  >
+                    <FolderOpen className="w-3 h-3" />
+                    {pickingField === 'conceitoUrl' ? 'Abrindo...' : 'Selecionar do Drive'}
+                  </button>
+                )}
               </div>
             </div>
             <div className="relative">

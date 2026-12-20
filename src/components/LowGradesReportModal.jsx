@@ -9,7 +9,7 @@ import {
   BookOpen, Calendar, Filter, ArrowUpDown, AlertTriangle, Users, 
   ChevronRight, Sparkles 
 } from 'lucide-react';
-import { parseGrade, formatDisciplina, formatBimestre, checkIsMissing, isNonSubjectHeader, isStudentActive, formatTurmaDisplay, getBimestreNum } from '../utils/helpers';
+import { parseGrade, formatDisciplina, formatBimestre, checkIsMissing, isNonSubjectHeader, isStudentActive, formatTurmaDisplay, getBimestreNum, escapeHtml, formatStudentDisplayName } from '../utils/helpers';
 import { getXLSX } from '../services/api';
 
 const LowGradesReportModal = ({
@@ -18,7 +18,8 @@ const LowGradesReportModal = ({
   onSelectStudent,
   initialPeriod = 'Média Geral',
   initialTurma = 'Todas',
-  initialTutor = 'Todos'
+  initialTutor = 'Todos',
+  privacyMode = false,
 }) => {
   const [selectedPeriod, setSelectedPeriod] = useState(initialPeriod);
   const [selectedDiscipline, setSelectedDiscipline] = useState('Todas');
@@ -402,7 +403,7 @@ const LowGradesReportModal = ({
       const XLSX = await getXLSX();
       
       const exportData = reportRecords.map(r => ({
-        "Aluno": r.aluno,
+        "Aluno": formatStudentDisplayName(r.aluno, privacyMode),
         "Turma": r.turma,
         "Tutor": r.tutor,
         "Disciplina": r.disciplina,
@@ -497,20 +498,21 @@ const LowGradesReportModal = ({
 
     const rowsHTML = records.map((r, idx) => {
       const bg = idx % 2 === 0 ? 'even' : 'odd';
-      const notaBg = r.isMissing ? '#f1f5f9' : '#fee2e2';
       const notaColor = r.isMissing ? '#64748b' : '#991b1b';
-      const notaBorder = r.isMissing ? '#cbd5e1' : '#fca5a5';
-      const printDisc = typeof r.disciplina === 'string' ? r.disciplina.replace(/\n/g, '<br/>') : r.disciplina;
+      const displayAluno = formatStudentDisplayName(r.aluno, privacyMode);
+      const printDisc = typeof r.disciplina === 'string'
+        ? r.disciplina.split('\n').map(escapeHtml).join('<br/>')
+        : escapeHtml(r.disciplina);
       
       return [
         `<tr class="${bg}">`,
-        `<td style="font-weight:800;color:#0f172a;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.aluno}</td>`,
-        `<td style="font-weight:700;color:#334155;text-align:center;width:50px">${r.turma}</td>`,
-        `<td style="color:#475569;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.tutor}</td>`,
+        `<td style="font-weight:800;color:#0f172a;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(displayAluno)}</td>`,
+        `<td style="font-weight:700;color:#334155;text-align:center;width:50px">${escapeHtml(r.turma)}</td>`,
+        `<td style="color:#475569;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(r.tutor)}</td>`,
         `<td style="font-weight:600;color:#1e293b;width:200px;line-height:1.4;padding-top:8px;padding-bottom:8px">${printDisc}</td>`,
-        `<td style="color:#64748b;width:68px;white-space:nowrap">${r.periodo}</td>`,
-        `<td style="text-align:center;width:60px;font-weight:900;color:${notaColor};font-size:12px">${r.nota}</td>`,
-        `<td style="text-align:center;color:#475569;font-size:8px;width:72px;white-space:nowrap">F:${r.faltas} ${r.frequencia}</td>`,
+        `<td style="color:#64748b;width:68px;white-space:nowrap">${escapeHtml(r.periodo)}</td>`,
+        `<td style="text-align:center;width:60px;font-weight:900;color:${notaColor};font-size:12px">${escapeHtml(r.nota)}</td>`,
+        `<td style="text-align:center;color:#475569;font-size:8px;width:72px;white-space:nowrap">F:${escapeHtml(r.faltas)} ${escapeHtml(r.frequencia)}</td>`,
         '</tr>',
       ].join('');
     }).join('');
@@ -525,14 +527,14 @@ const LowGradesReportModal = ({
   </div>
   <div style="text-align:right;font-size:8px;color:#475569;font-weight:700;background:#f8fafc;padding:6px 10px;border-radius:6px;border:1px solid #e2e8f0;line-height:1.5">
     <div style="color:#0f172a;font-weight:900;font-size:8.5px">EMISSÃO DO DOSSIÊ</div>
-    ${dateStr} · ${timeStr}
+    ${escapeHtml(dateStr)} · ${escapeHtml(timeStr)}
   </div>
 </div>
 <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px">
-  <div style="background:#f8fafc;padding:6px 9px;border-radius:6px;border:1px solid #e2e8f0"><span style="font-size:7px;font-weight:800;text-transform:uppercase;color:#64748b;display:block">Período Avaliado</span><span style="font-size:11px;font-weight:900;color:#1e3a8a">${selectedPeriod}</span></div>
-  <div style="background:#f8fafc;padding:6px 9px;border-radius:6px;border:1px solid #e2e8f0"><span style="font-size:7px;font-weight:800;text-transform:uppercase;color:#64748b;display:block">Disciplina</span><span style="font-size:10px;font-weight:900;color:#0f172a">${selectedDiscipline}</span></div>
-  <div style="background:#eff6ff;padding:6px 9px;border-radius:6px;border:1px solid #bfdbfe"><span style="font-size:7px;font-weight:800;text-transform:uppercase;color:#1e40af;display:block">Estudantes</span><span style="font-size:13px;font-weight:900;color:#1e3a8a">${stats.uniqueStudents}</span></div>
-  <div style="background:#eff6ff;padding:6px 9px;border-radius:6px;border:1px solid #bfdbfe"><span style="font-size:7px;font-weight:800;text-transform:uppercase;color:#1e40af;display:block">Registros</span><span style="font-size:13px;font-weight:900;color:#1e3a8a">${stats.totalRecords}</span></div>
+  <div style="background:#f8fafc;padding:6px 9px;border-radius:6px;border:1px solid #e2e8f0"><span style="font-size:7px;font-weight:800;text-transform:uppercase;color:#64748b;display:block">Período Avaliado</span><span style="font-size:11px;font-weight:900;color:#1e3a8a">${escapeHtml(selectedPeriod)}</span></div>
+  <div style="background:#f8fafc;padding:6px 9px;border-radius:6px;border:1px solid #e2e8f0"><span style="font-size:7px;font-weight:800;text-transform:uppercase;color:#64748b;display:block">Disciplina</span><span style="font-size:10px;font-weight:900;color:#0f172a">${escapeHtml(selectedDiscipline)}</span></div>
+  <div style="background:#eff6ff;padding:6px 9px;border-radius:6px;border:1px solid #bfdbfe"><span style="font-size:7px;font-weight:800;text-transform:uppercase;color:#1e40af;display:block">Estudantes</span><span style="font-size:13px;font-weight:900;color:#1e3a8a">${escapeHtml(stats.uniqueStudents)}</span></div>
+  <div style="background:#eff6ff;padding:6px 9px;border-radius:6px;border:1px solid #bfdbfe"><span style="font-size:7px;font-weight:800;text-transform:uppercase;color:#1e40af;display:block">Registros</span><span style="font-size:13px;font-weight:900;color:#1e3a8a">${escapeHtml(stats.totalRecords)}</span></div>
 </div>
 <table>
   <thead>
@@ -549,8 +551,8 @@ const LowGradesReportModal = ({
   <tbody>${rowsHTML}</tbody>
 </table>
 <div style="margin-top:14px;border-top:1px dashed #cbd5e1;padding-top:8px;display:flex;justify-content:space-between;font-size:7.5px;color:#94a3b8">
-  <span>Sistema Pedagógico Drácker Adapta / TutorDash</span>
-  <span>Impressão Oficial do Conselho de Classe</span>
+  <span>TutorDash • Documento confidencial para uso pedagógico interno (LGPD — Art. 14)</span>
+  <span>Guarda e descarte sob responsabilidade da unidade escolar</span>
 </div>`;
     document.body.appendChild(d);
     window.print();
@@ -852,14 +854,14 @@ const LowGradesReportModal = ({
                               <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-700 border border-blue-200/70 font-bold text-xs flex items-center justify-center shrink-0 group-hover/student:bg-blue-600 group-hover/student:text-white transition-colors">
                                 {r.aluno.charAt(0).toUpperCase()}
                               </div>
-                              <span className="group-hover/student:underline truncate">{r.aluno}</span>
+                              <span className="group-hover/student:underline truncate">{formatStudentDisplayName(r.aluno, privacyMode)}</span>
                             </button>
                           ) : (
                             <div className="flex items-center gap-2.5">
                               <div className="w-7 h-7 rounded-lg bg-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center shrink-0">
                                 {r.aluno.charAt(0).toUpperCase()}
                               </div>
-                              <span className="font-bold text-slate-900 truncate">{r.aluno}</span>
+                              <span className="font-bold text-slate-900 truncate">{formatStudentDisplayName(r.aluno, privacyMode)}</span>
                             </div>
                           )}
                         </td>

@@ -13,7 +13,7 @@ import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis,
   CartesianGrid, Tooltip as RechartsTooltip, Legend, LabelList
 } from 'recharts';
-import { parseGrade, toScale10, formatTurma, formatDisciplina, getSerieFromTurma, isStudentActive, findMatchingDisciplina, formatTurmaDisplay, matchesBimestre, getBimestreNum } from '../utils/helpers';
+import { parseGrade, toScale10, formatTurma, formatDisciplina, getSerieFromTurma, isStudentActive, findMatchingDisciplina, formatTurmaDisplay, matchesBimestre, getBimestreNum, formatStudentDisplayName } from '../utils/helpers';
 import SpeedometerGauge from './SpeedometerGauge';
 import DisciplinaTableSection from './DisciplinaTableSection';
 
@@ -59,7 +59,8 @@ const ClassProfile = ({
   disciplinaError = null,
   hasDisciplinaUrl = false,
   onOpenLinksModal,
-  onSelectStudent
+  onSelectStudent,
+  privacyMode = false,
 }) => {
   // ── 1. Estados e Configurações ──────────────────────────────────────
   // 'PP' (Prova Paulista), 'CC' (Conselho de Classe) ou 'IT' (Itinerário Digital)
@@ -1347,7 +1348,7 @@ const ClassProfile = ({
                       className={`border-b border-slate-200/80 transition-colors cursor-pointer group ${
                         idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'
                       } hover:bg-blue-50/50`}
-                      title={`Clique para abrir o perfil individual de ${item.nome}`}
+                      title={`Clique para abrir o perfil individual de ${formatStudentDisplayName(item.nome, privacyMode)}`}
                     >
                       {/* Posição na Turma */}
                       <td className="py-3.5 px-4">
@@ -1359,7 +1360,7 @@ const ClassProfile = ({
                       {/* Nome do Aluno e Tutor */}
                       <td className="py-3.5 px-4">
                         <p className="font-black text-slate-800 group-hover:text-blue-600 transition-colors">
-                          {item.nome}
+                          {formatStudentDisplayName(item.nome, privacyMode)}
                         </p>
                         <span className="text-[10px] text-slate-400 font-medium">
                           {item.tutor}
