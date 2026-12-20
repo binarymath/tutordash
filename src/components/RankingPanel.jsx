@@ -3,6 +3,7 @@
 // ─────────────────────────────────────────────────────────────
 import React from 'react';
 import { Trophy, X } from 'lucide-react';
+import { formatStudentDisplayName } from '../utils/helpers';
 
 const MEDALS = ['🥇', '🥈', '🥉', '🏅', '🎖️'];
 
@@ -33,7 +34,7 @@ const colorMap = {
   },
 };
 
-const RankingList = ({ title, color, students = [], field, onSelectStudent }) => {
+const RankingList = ({ title, color, students = [], field, onSelectStudent, privacyMode = false }) => {
   const c = colorMap[color];
 
   let activePpSubjects = [];
@@ -93,7 +94,7 @@ const RankingList = ({ title, color, students = [], field, onSelectStudent }) =>
                 <span className="text-lg shrink-0 w-7 text-center leading-none">{MEDALS[i]}</span>
                 <div className="flex-1 min-w-0">
                   <p className={`text-xs font-black text-slate-800 truncate ${c.hoverText} transition-colors`}>
-                    {s.nome}
+                    {formatStudentDisplayName(s.nome, privacyMode)}
                   </p>
                   <div className="flex gap-1.5 mt-1 flex-wrap items-center">
                     <span className="text-[10px] font-black text-blue-700 bg-blue-50/90 border border-blue-100/60 px-2 py-0.5 rounded-md uppercase">
@@ -116,7 +117,7 @@ const RankingList = ({ title, color, students = [], field, onSelectStudent }) =>
   );
 };
 
-const RankingPanel = ({ students = [], filterLabel, onSelectStudent, show, onToggle }) => {
+const RankingPanel = ({ students = [], filterLabel, onSelectStudent, show, onToggle, privacyMode = false }) => {
   if (!show) return null;
 
   return (
@@ -154,6 +155,7 @@ const RankingPanel = ({ students = [], filterLabel, onSelectStudent, show, onTog
           students={students}
           field="provaPaulista"
           onSelectStudent={onSelectStudent}
+          privacyMode={privacyMode}
         />
         <div className="hidden sm:block w-px bg-slate-100 self-stretch" />
         <RankingList
@@ -162,6 +164,7 @@ const RankingPanel = ({ students = [], filterLabel, onSelectStudent, show, onTog
           students={students}
           field="consilhoBimestral"
           onSelectStudent={onSelectStudent}
+          privacyMode={privacyMode}
         />
       </div>
     </div>

@@ -14,7 +14,8 @@ import {
   checkIsTutor, parseGrade, toScale10, formatTurma, formatDisciplina,
   isNonSubjectHeader, checkIsMissing, isStudentActive, validateMapaoCoverage,
   getMapaoCoverageDetails, formatTurmaDisplay, matchesBimestre,
-  detectAcademicCycle, formatPeriodLongLabel, formatPeriodShortLabel, getBimestreNum
+  detectAcademicCycle, formatPeriodLongLabel, formatPeriodShortLabel, getBimestreNum,
+  formatStudentDisplayName
 } from '../utils/helpers';
 import { getXLSX } from '../services/api';
 import RankingPanel from './RankingPanel';
@@ -164,7 +165,8 @@ const Dashboard = ({
   searchTerm, setSearchTerm, setSelectedStudent, setSelectedTurma, sortConfig, handleSort,
   showOnlyActive, setShowOnlyActive, rankingStudents, filterLabel, onOpenLowGradesReport,
   onOpenTraceability, conceitoData = [], provaData = [], itinerarioData = [],
-  hasConceitoUrl = false, hasProvaUrl = false, hasItinerarioUrl = false, onOpenSettings
+  hasConceitoUrl = false, hasProvaUrl = false, hasItinerarioUrl = false, onOpenSettings,
+  privacyMode = false,
 }) => {
   // ── Detecção Dinâmica do Ciclo Letivo (Início do Ano → 1º..4º Bi → 5º Conceito) ──
   const academicCycle = useMemo(
@@ -1000,7 +1002,7 @@ const Dashboard = ({
       
       const exportData = displayedStudents.map(s => {
         const row = {
-          "Aluno": s.nome,
+          "Aluno": formatStudentDisplayName(s.nome, privacyMode),
           "Turma": s.turma,
           "Tutor": s.tutor,
           "Situação": s.situacao,
@@ -1108,7 +1110,7 @@ const Dashboard = ({
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="font-bold text-slate-900 text-sm group-hover:text-blue-600 transition-colors truncate">
-                      {s.nome}
+                      {formatStudentDisplayName(s.nome, privacyMode)}
                     </p>
                     <div className="flex items-center gap-1.5 mt-0.5">
                       <span className="text-[10px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded uppercase">
@@ -1603,6 +1605,7 @@ const Dashboard = ({
               onSelectStudent={setSelectedStudent}
               show={showRanking}
               onToggle={() => setShowRanking(v => !v)}
+              privacyMode={privacyMode}
             />
           )}
 
@@ -2018,7 +2021,7 @@ const Dashboard = ({
                             className="text-left w-full group/student block focus:outline-none cursor-pointer"
                           >
                             <span className="text-sm font-semibold text-slate-800 group-hover/student:text-blue-600 transition-colors block truncate">
-                              {student.nome}
+                              {formatStudentDisplayName(student.nome, privacyMode)}
                             </span>
                             {student.noteCount > 0 && (() => {
                               const isTutorMatch = checkIsTutor(student.tutor, student.notes?.[0]?.teacher);
@@ -2143,6 +2146,7 @@ const Dashboard = ({
         isOpen={showMapaoAuditModal}
         onClose={() => setShowMapaoAuditModal(false)}
         mapaoCoverage={mapaoCoverage}
+        privacyMode={privacyMode}
       />
 
     </div>

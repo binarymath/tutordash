@@ -4,8 +4,9 @@
 // ─────────────────────────────────────────────────────────────
 import React, { useEffect } from 'react';
 import { X, AlertTriangle, Users, CheckCircle2, ArrowRight } from 'lucide-react';
+import { formatStudentDisplayName } from '../utils/helpers';
 
-const MapaoAuditModal = ({ isOpen, onClose, mapaoCoverage }) => {
+const MapaoAuditModal = ({ isOpen, onClose, mapaoCoverage, privacyMode = false }) => {
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') onClose();
@@ -94,8 +95,8 @@ const MapaoAuditModal = ({ isOpen, onClose, mapaoCoverage }) => {
                           <span className="w-6 h-6 rounded-full bg-slate-100 text-slate-700 font-bold text-[10px] flex items-center justify-center shrink-0 border border-slate-200">
                             {idx + 1}
                           </span>
-                          <span className="truncate max-w-[220px] sm:max-w-[280px]" title={item.aluno}>
-                            {item.aluno}
+                          <span className="truncate max-w-[220px] sm:max-w-[280px]" title={formatStudentDisplayName(item.aluno, privacyMode)}>
+                            {formatStudentDisplayName(item.aluno, privacyMode)}
                           </span>
                         </div>
                       </td>

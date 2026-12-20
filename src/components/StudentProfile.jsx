@@ -13,7 +13,7 @@ import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis,
   CartesianGrid, Tooltip as RechartsTooltip, Legend, LabelList
 } from 'recharts';
-import { formatDisciplina, formatTurma, parseGrade, toScale10, isStudentActive } from '../utils/helpers';
+import { formatDisciplina, formatTurma, parseGrade, toScale10, isStudentActive, escapeHtml, formatStudentDisplayName } from '../utils/helpers';
 import { buildChartDataMapao, buildChartDataProva } from '../utils/buildChartData';
 import PrintSelectionModal from './PrintSelectionModal';
 
@@ -348,14 +348,6 @@ const toSafeFileName = (text) =>
     .replace(/[^a-zA-Z0-9_-]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .toLowerCase();
-
-const escapeHtml = (text) =>
-  String(text ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
 
 const buildRadarSvgDataUri = ({ title, labels, datasets, maxValue = 10 }) => {
   if (!labels || labels.length === 0) return null;
@@ -778,7 +770,8 @@ const StudentProfile = ({
   prevStudent, nextStudent, setSelectedStudent,
   chartDataMapao: _propMapao, chartDataProva: _propProva,
   filteredStudents = [], conceitoData = [], provaData = [], itinerarioData = [], hasItinerarioUrl = false, allStudents = [],
-  defaultOpenNotes = false
+  defaultOpenNotes = false,
+  privacyMode = false,
 }) => {
   const [isNotesOpen, setIsNotesOpen] = useState(defaultOpenNotes);
   const [selectedChartBimestre, setSelectedChartBimestre] = useState('evolucao');
@@ -1261,7 +1254,8 @@ const StudentProfile = ({
   const printChart = async (chartRef, title) => {
     if (!chartRef) return;
 
-    const nome = escapeHtml(studentProfile?.nome || '');
+    const displayStudentName = formatStudentDisplayName(studentProfile?.nome || '', privacyMode);
+    const nome = escapeHtml(displayStudentName);
     const turma = escapeHtml(studentProfile?.turma || '');
     const tutor = escapeHtml(studentProfile?.tutor || '');
     const situacao = escapeHtml(studentProfile?.situacao || 'Ativo');
@@ -1739,11 +1733,11 @@ const StudentProfile = ({
         `).join('')
         : `<tr><td colspan="3">Sem dados para o Radar de Desempenho (Prova Paulista).</td></tr>`;
 
-      const bimsHeaderHtml = bimestresDisponiveis.map(b => `<th style="border:1px solid #d6deea; background:#f8fafc; padding:6px; text-align:center;">${b.replace('º Bimestre', 'º Bi')}</th>`).join('');
+      const bimsHeaderHtml = bimestresDisponiveis.map(b => `<th style="border:1px solid #d6deea; background:#f8fafc; padding:6px; text-align:center;">${escapeHtml(b.replace('º Bimestre', 'º Bi'))}</th>`).join('');
 
       const evolucaoCcHtml = disciplinasEvolucaoCC.length > 0
         ? disciplinasEvolucaoCC.map((row) => {
-            const bimsCells = bimestresDisponiveis.map(b => `<td style="text-align:center;">${row.notasPorBim[b] || '-'}</td>`).join('');
+            const bimsCells = bimestresDisponiveis.map(b => `<td style="text-align:center;">${escapeHtml(row.notasPorBim[b] || '-')}</td>`).join('');
             const situacaoText = row.media !== null ? (row.media >= 5 ? '<span style="color:#1e40af; font-weight:800; background:#dbeafe; padding:2px 6px; border-radius:4px;">Ok</span>' : '<span style="color:#9f1239; font-weight:800; background:#ffe4e6; padding:2px 6px; border-radius:4px;">Recuperação</span>') : '-';
             return `
               <tr>
@@ -1758,7 +1752,7 @@ const StudentProfile = ({
 
       const evolucaoPpHtml = disciplinasEvolucaoPP.length > 0
         ? disciplinasEvolucaoPP.map((row) => {
-            const bimsCells = bimestresDisponiveis.map(b => `<td style="text-align:center;">${row.notasPorBim[b] || '-'}</td>`).join('');
+            const bimsCells = bimestresDisponiveis.map(b => `<td style="text-align:center;">${escapeHtml(row.notasPorBim[b] || '-')}</td>`).join('');
             return `
               <tr>
                 <td><strong>${escapeHtml(row.disciplina)}</strong></td>
@@ -1801,7 +1795,7 @@ const StudentProfile = ({
             <div class="pdf-panel avoid-break" style="padding: 16px; margin-bottom: 10px; background: linear-gradient(135deg, #eff6ff 0%, #ffffff 60%, #f8fafc 100%); border-color:#bfdbfe;">
               <p style="margin:0; font-size:10px; letter-spacing:1px; text-transform:uppercase; color:#1d4ed8; font-weight:800;">TutorDash • Relatório de Consulta</p>
               <h1 style="margin:6px 0 4px 0; font-size:24px; line-height:1.15; color:#0f172a;">Relatório Individual do Aluno</h1>
-              <p style="margin:0; font-size:14px; color:#1e293b;"><strong>${escapeHtml(studentProfile.nome)}</strong></p>
+              <p style="margin:0; font-size:14px; color:#1e293b;"><strong>${escapeHtml(formatStudentDisplayName(studentProfile.nome, privacyMode))}</strong></p>
               <p style="margin:4px 0 0; font-size:11px; color:#475569;">Turma: ${escapeHtml(studentProfile.turma)} • Tutor: ${escapeHtml(studentProfile.tutor)} • Gerado em ${new Date().toLocaleString('pt-BR')}</p>
             </div>
 
@@ -1868,7 +1862,7 @@ const StudentProfile = ({
           <!-- SEÇÃO 3: ANÁLISE POR COMPONENTE -->
           ${selectedChartBimestre !== 'evolucao' ? `
           <div class="avoid-break" style="margin-top: 10px;">
-            <h3 class="pdf-title" style="font-size: 14px; color:#0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 4px; margin-bottom: 10px;">📊 Análise Detalhada por Componente (${bimestreRadarLabel})</h3>
+            <h3 class="pdf-title" style="font-size: 14px; color:#0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 4px; margin-bottom: 10px;">📊 Análise Detalhada por Componente (${escapeHtml(bimestreRadarLabel)})</h3>
             
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
               <div class="pdf-panel avoid-break" style="padding: 8px;">
@@ -1927,7 +1921,7 @@ const StudentProfile = ({
               <div style="display: flex; justify-content: space-between; align-items: flex-end; padding: 4px 0; page-break-inside: avoid; break-inside: avoid;">
                 <div style="flex: 1; padding-right: 24px;">
                   <div style="font-size: 10.5px; font-weight: 800; color: #0f172a; text-transform: uppercase; letter-spacing: 0.5px;">Estudante / Responsável Legal</div>
-                  ${studentProfile?.nome ? `<div style="font-size: 10.5px; font-weight: 700; color: #334155; margin-top: 3px;">${escapeHtml(studentProfile.nome)}</div>` : ''}
+                  ${studentProfile?.nome ? `<div style="font-size: 10.5px; font-weight: 700; color: #334155; margin-top: 3px;">${escapeHtml(formatStudentDisplayName(studentProfile.nome, privacyMode))}</div>` : ''}
                 </div>
                 <div style="width: 380px; text-align: center; flex-shrink: 0;">
                   <div style="border-top: 1.5px solid #1e293b; margin-bottom: 5px;"></div>
@@ -2079,7 +2073,7 @@ const StudentProfile = ({
       ];
 
       const infoItems = [
-        `Aluno: ${studentProfile.nome}`,
+        `Aluno: ${formatStudentDisplayName(studentProfile.nome, privacyMode)}`,
         `Turma: ${studentProfile.turma}`,
         `Tutor: ${studentProfile.tutor}`,
         `Prova Paulista: ${studentProfile.provaPaulista || 'S/D'}`,
@@ -2416,7 +2410,7 @@ const StudentProfile = ({
       {/* Cabeçalho do aluno */}
       <div className="bg-white p-8 rounded-3xl border border-slate-300 shadow-md">
         <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-3xl font-black text-slate-800">{studentProfile.nome}</h2>
+          <h2 className="text-3xl font-black text-slate-800">{formatStudentDisplayName(studentProfile.nome, privacyMode)}</h2>
           <span className={`rounded-full border px-2.5 py-1 text-[9px] font-black uppercase tracking-widest ${
             isStudentActive(studentProfile.situacao)
               ? 'border-blue-200 bg-blue-50 text-blue-700'
@@ -2429,7 +2423,7 @@ const StudentProfile = ({
           <span className="bg-slate-100 px-4 py-2 rounded-lg text-slate-700">Turma: {studentProfile.turma}</span>
           <span className="bg-slate-100 px-4 py-2 rounded-lg flex items-center gap-1"><UserCheck className="w-3 h-3" /> Tutor: {studentProfile.tutor}</span>
         </div>
-        <div className="flex gap-2 mt-4 flex-wrap">
+        <div className="flex items-center justify-between gap-3 mt-4 flex-wrap">
           <button
             onClick={handleExportPdf}
             disabled={isExporting}
@@ -2437,6 +2431,9 @@ const StudentProfile = ({
           >
             <Download className="w-4 h-4" /> Baixar PDF
           </button>
+          <p className="text-[11px] text-slate-500 font-medium">
+            LGPD (Art. 14): documentos exportados contêm dados de menores — armazene em local restrito e remova da pasta Downloads em PCs compartilhados.
+          </p>
         </div>
       </div>
       </div>
@@ -2575,6 +2572,9 @@ const StudentProfile = ({
             </div>
 
             <div className="w-full space-y-4">
+            <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200/80 text-[11px] text-amber-900 font-medium">
+              <strong>Boas práticas LGPD (Art. 11 e Art. 14):</strong> mantenha as anotações estritamente pedagógicas — evite registrar diagnósticos médicos, laudos clínicos (CIDs) ou detalhes familiares sensíveis em texto livre.
+            </div>
               {studentProfile.notes?.length === 0 ? (
                 <div className="border border-dashed border-slate-200 p-12 rounded-3xl text-center bg-slate-50/40">
                   <p className="text-slate-400 font-bold text-xs uppercase tracking-wider">Este aluno ainda não possui anotações.</p>
