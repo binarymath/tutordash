@@ -1,4 +1,5 @@
 import { normalizeName, formatBimestre, formatTurma, formatDisciplina, expandSiglaDisciplina, toScale10 } from '../utils/helpers';
+import { getValidGoogleAccessToken, clearGoogleAuthSession } from './googleAuth';
 
 
 let xlsxModulePromise = null;
@@ -10,61 +11,195 @@ export const getXLSX = async () => {
   return xlsxModulePromise;
 };
 
-// ─────────────────────────────────────────────────────────────────────────────────────
-// Função central de fetch: SEMPRE usa o proxy interno /api/proxy.
-// Isso contorna o CORS do browser e aceita URLs com espaços acidentais.
-// ─────────────────────────────────────────────────────────────────────────────────────
-const fetchAndParseCSV = async (url) => {
-  if (!url) return [];
+const createPrivateSheetError = (message) => {
+  const err = new Error(
+    message ||
+      'Esta planilha é privada. Conecte sua conta Google nas Configurações para carregar os dados sem torná-la pública.'
+  );
+  err.code = 'PRIVATE_SHEET';
+  return err;
+};
 
-  // 1. Limpa espaços acidentais na URL inteira
-  const cleanUrl = url.trim();
+const isHtmlArrayBuffer = (arrayBuffer) => {
+  if (!arrayBuffer || arrayBuffer.byteLength < 10) return false;
+  try {
+    const head = new TextDecoder('utf-8')
+      .decode(new Uint8Array(arrayBuffer.slice(0, 256)))
+      .trim()
+      .toLowerCase();
+    return head.startsWith('<!doctype html') || head.startsWith('<html') || head.includes('accounts.google.com');
+  } catch {
+    return false;
+  }
+};
 
-  // 2. Constrói a fetchUrl definitiva:
-  //    - URLs do Google Sheets (contendo /d/<ID>) → converte para export CSV limpo
-  //    - Extrai o parâmetro gid se presente para baixar uma aba específica
-  //    - Qualquer outra URL → usa como está
-  let fetchUrl;
+const isHtmlText = (text) => {
+  if (!text) return false;
+  const head = String(text).slice(0, 256).trim().toLowerCase();
+  return head.startsWith('<!doctype html') || head.startsWith('<html') || head.includes('accounts.google.com');
+};
+
+// ─────────────────────────────────────────────────────────────────────────────────────
+// Baixa uma planilha como ArrayBuffer (XLSX):
+// - Se o usuário estiver conectado via Google OAuth 2.0 e a URL for do Google Drive/Sheets,
+//   usa diretamente a Google Drive API v3 com Bearer token (suporta planilhas 100% privadas).
+// - Caso contrário, usa o proxy interno /api/proxy (planilhas públicas) e detecta
+//   redirecionamentos de login / HTML para informar claramente quando a planilha é privada.
+// ─────────────────────────────────────────────────────────────────────────────────────
+const fetchSpreadsheetBuffer = async (url, contextLabel = 'planilha') => {
+  const cleanUrl = String(url || '').trim();
   const idMatch = cleanUrl.match(/\/d\/([^/\s]+)/);
-  if (idMatch) {
-    const cleanId = idMatch[1].replace(/\s+/g, ''); // ex: "abc def" → "abcdef"
-    
-    let gidParam = '';
-    const gidMatch = cleanUrl.match(/[#&?]gid=([0-9]+)/);
-    if (gidMatch) {
-      gidParam = `&gid=${gidMatch[1]}`;
+  const accessToken = getValidGoogleAccessToken();
+
+  if (idMatch && accessToken) {
+    const cleanId = idMatch[1].replace(/\s+/g, '');
+    const exportMime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    const driveExportUrl = `https://www.googleapis.com/drive/v3/files/${cleanId}/export?mimeType=${encodeURIComponent(exportMime)}`;
+
+    let res = await fetch(driveExportUrl, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+
+    // Se o arquivo no Drive já for um .xlsx enviado (não nativo Google Sheets), baixa o binário direto
+    if (res.status === 400) {
+      const mediaUrl = `https://www.googleapis.com/drive/v3/files/${cleanId}?alt=media`;
+      res = await fetch(mediaUrl, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
     }
-    
-    fetchUrl = `https://docs.google.com/spreadsheets/d/${cleanId}/export?format=csv${gidParam}`;
+
+    if (res.status === 401) {
+      clearGoogleAuthSession();
+      throw createPrivateSheetError(
+        'Sua sessão do Google expirou. Conecte sua conta Google novamente para carregar esta planilha privada.'
+      );
+    }
+
+    if (res.status === 403 || res.status === 404) {
+      throw createPrivateSheetError(
+        'Sua conta Google conectada não tem permissão para acessar esta planilha (ou o link está incorreto).'
+      );
+    }
+
+    if (!res.ok) {
+      throw new Error(`Google Drive respondeu ${res.status} ao carregar ${contextLabel}.`);
+    }
+
+    return res.arrayBuffer();
+  }
+
+  let fetchUrl;
+  if (idMatch) {
+    const cleanId = idMatch[1].replace(/\s+/g, '');
+    fetchUrl = `https://docs.google.com/spreadsheets/d/${cleanId}/export?format=xlsx`;
   } else {
     fetchUrl = cleanUrl;
   }
 
-  // 3. Garante que a requisição passa SEMPRE pelo proxy interno —
-  //    mesmo que fetchUrl já seja um URL /export ou genérico sem o prefixo proxy.
-  //    Isso evita problemas de CORS e garante que cookies/sessão do browser
-  //    nunca são enviados directamente ao Google.
+  const proxyUrl = fetchUrl.includes('/api/proxy?url=')
+    ? fetchUrl
+    : '/api/proxy?url=' + encodeURIComponent(fetchUrl);
+
+  const res = await fetch(proxyUrl);
+
+  if (res.status === 401 || res.status === 403) {
+    throw createPrivateSheetError();
+  }
+
+  if (!res.ok) {
+    throw new Error(`Proxy respondeu ${res.status} ao carregar ${contextLabel}.`);
+  }
+
+  const contentType = res.headers?.get?.('content-type') || '';
+  if (contentType.toLowerCase().includes('text/html')) {
+    throw createPrivateSheetError();
+  }
+
+  const arrayBuffer = await res.arrayBuffer();
+  if (isHtmlArrayBuffer(arrayBuffer)) {
+    throw createPrivateSheetError();
+  }
+
+  return arrayBuffer;
+};
+
+// ─────────────────────────────────────────────────────────────────────────────────────
+// Função central de fetch CSV: usa Google Drive API se conectado, ou proxy interno /api/proxy.
+// ─────────────────────────────────────────────────────────────────────────────────────
+const fetchAndParseCSV = async (url) => {
+  if (!url) return [];
+
+  const cleanUrl = url.trim();
+  const idMatch = cleanUrl.match(/\/d\/([^/\s]+)/);
+  const accessToken = getValidGoogleAccessToken();
+
   try {
-    let proxyUrl;
-    if (fetchUrl.includes('/api/proxy?url=')) {
-      // Já está encaminhado pelo proxy — usa como está
-      proxyUrl = fetchUrl;
-    } else {
-      proxyUrl = '/api/proxy?url=' + encodeURIComponent(fetchUrl);
+    if (idMatch && accessToken) {
+      const cleanId = idMatch[1].replace(/\s+/g, '');
+      const driveCsvUrl = `https://www.googleapis.com/drive/v3/files/${cleanId}/export?mimeType=text%2Fcsv`;
+      const res = await fetch(driveCsvUrl, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (res.status === 401) {
+        clearGoogleAuthSession();
+        throw createPrivateSheetError(
+          'Sua sessão do Google expirou. Conecte sua conta Google novamente para carregar esta planilha privada.'
+        );
+      }
+      if (res.status === 403 || res.status === 404) {
+        throw createPrivateSheetError(
+          'Sua conta Google conectada não tem permissão para acessar esta planilha (ou o link está incorreto).'
+        );
+      }
+      if (!res.ok) {
+        throw new Error(`Google Drive respondeu ${res.status} ao carregar CSV.`);
+      }
+      const text = await res.text();
+      const XLSX = await getXLSX();
+      const wb = XLSX.read(text, { type: 'string' });
+      return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
     }
 
+    let fetchUrl;
+    if (idMatch) {
+      const cleanId = idMatch[1].replace(/\s+/g, '');
+      let gidParam = '';
+      const gidMatch = cleanUrl.match(/[#&?]gid=([0-9]+)/);
+      if (gidMatch) {
+        gidParam = `&gid=${gidMatch[1]}`;
+      }
+      fetchUrl = `https://docs.google.com/spreadsheets/d/${cleanId}/export?format=csv${gidParam}`;
+    } else {
+      fetchUrl = cleanUrl;
+    }
+
+    const proxyUrl = fetchUrl.includes('/api/proxy?url=')
+      ? fetchUrl
+      : '/api/proxy?url=' + encodeURIComponent(fetchUrl);
+
     const res = await fetch(proxyUrl);
+    if (res.status === 401 || res.status === 403) {
+      throw createPrivateSheetError();
+    }
     if (!res.ok) {
       throw new Error(`Proxy respondeu com status ${res.status} para: ${fetchUrl}`);
     }
+    const contentType = res.headers?.get?.('content-type') || '';
+    if (contentType.toLowerCase().includes('text/html')) {
+      throw createPrivateSheetError();
+    }
     const text = await res.text();
+    if (isHtmlText(text)) {
+      throw createPrivateSheetError();
+    }
     const XLSX = await getXLSX();
     const wb = XLSX.read(text, { type: 'string' });
     return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
   } catch (error) {
+    if (error?.code === 'PRIVATE_SHEET') throw error;
     console.error('[fetchAndParseCSV] Falhou:', error.message);
     throw new Error(
-      'Não foi possível carregar a planilha. Verifique se o link está correto e se a planilha está pública.'
+      'Não foi possível carregar a planilha. Verifique se o link está correto ou conecte sua conta Google.'
     );
   }
 };
@@ -309,13 +444,7 @@ export const inspectStudentsSpreadsheetFormat = async (url) => {
   if (!idMatch) return false;
 
   try {
-    const cleanId = idMatch[1].replace(/\s+/g, '');
-    const fetchUrl = `https://docs.google.com/spreadsheets/d/${cleanId}/export?format=xlsx`;
-    const proxyUrl = '/api/proxy?url=' + encodeURIComponent(fetchUrl);
-    const res = await fetch(proxyUrl);
-    if (!res.ok) return false;
-
-    const arrayBuffer = await res.arrayBuffer();
+    const arrayBuffer = await fetchSpreadsheetBuffer(cleanUrl, 'formato da planilha');
     const XLSX = await getXLSX();
     const wb = XLSX.read(arrayBuffer, { type: 'array' });
 
@@ -585,19 +714,7 @@ export const fetchStudents = async (url) => {
   if (!url) throw new Error("A URL de Tutores não foi configurada");
   try {
     const cleanUrl = url.trim();
-    const idMatch = cleanUrl.match(/\/d\/([^/\s]+)/);
-    let fetchUrl;
-    if (idMatch) {
-      const cleanId = idMatch[1].replace(/\s+/g, '');
-      fetchUrl = `https://docs.google.com/spreadsheets/d/${cleanId}/export?format=xlsx`;
-    } else {
-      fetchUrl = cleanUrl;
-    }
-
-    const proxyUrl = '/api/proxy?url=' + encodeURIComponent(fetchUrl);
-    const res = await fetch(proxyUrl);
-    if (!res.ok) throw new Error(`Proxy respondeu ${res.status} ao carregar tutores.`);
-    const arrayBuffer = await res.arrayBuffer();
+    const arrayBuffer = await fetchSpreadsheetBuffer(cleanUrl, 'tutores');
     const XLSX = await getXLSX();
     const wb = XLSX.read(arrayBuffer, { type: 'array' });
 
@@ -723,6 +840,9 @@ export const fetchStudents = async (url) => {
     if (formattedAlunos.length === 0) throw new Error("Nenhum dado válido de tutoria encontrado.");
     return formattedAlunos;
   } catch (error) {
+    if (error?.code === 'PRIVATE_SHEET') {
+      throw error;
+    }
     console.error('[fetchStudents] Falhou ao processar Tutoria:', error.message);
     throw new Error(
       'Não foi possível processar a planilha de Tutoria. Verifique o formato e os dados do arquivo.'
@@ -740,16 +860,8 @@ export const fetchNotes = async (url) => {
   // Para URLs Google Sheets sem gid específico, baixa em XLSX para suportar
   // o modelo novo multi-abas ("Respostas - 6A", "Respostas - 6B", "Anotações")
   if (idMatch && !hasGid) {
-    const cleanId = idMatch[1].replace(/\s+/g, '');
-    const fetchUrl = `https://docs.google.com/spreadsheets/d/${cleanId}/export?format=xlsx`;
-    const proxyUrl = '/api/proxy?url=' + encodeURIComponent(fetchUrl);
-
     try {
-      const res = await fetch(proxyUrl);
-      if (!res.ok) {
-        throw new Error(`Proxy respondeu com status ${res.status} para: ${fetchUrl}`);
-      }
-      const arrayBuffer = await res.arrayBuffer();
+      const arrayBuffer = await fetchSpreadsheetBuffer(cleanUrl, 'anotações');
       const XLSX = await getXLSX();
       const wb = XLSX.read(arrayBuffer, { type: 'array' });
 
@@ -765,9 +877,10 @@ export const fetchNotes = async (url) => {
       const notesArray = XLSX.utils.sheet_to_json(wb.Sheets[firstSheet], { header: 1 });
       return parseNotesRows(notesArray).reverse();
     } catch (error) {
+      if (error?.code === 'PRIVATE_SHEET') throw error;
       console.error('[fetchNotes] Falhou:', error.message);
       throw new Error(
-        'Não foi possível carregar a planilha. Verifique se o link está correto e se a planilha está pública.'
+        'Não foi possível carregar a planilha. Verifique se o link está correto ou conecte sua conta Google.'
       );
     }
   }
@@ -781,20 +894,7 @@ export const fetchProvas = async (url) => {
 
   // ── Busca o arquivo como XLSX para ler TODAS as abas ──────────────────────
   // CSV (export?format=csv) só exporta a primeira aba — por isso usamos xlsx.
-  const cleanUrl = url.trim();
-  const idMatch  = cleanUrl.match(/\/d\/([^/\s]+)/);
-  let fetchUrl;
-  if (idMatch) {
-    const cleanId = idMatch[1].replace(/\s+/g, '');
-    fetchUrl = `https://docs.google.com/spreadsheets/d/${cleanId}/export?format=xlsx`;
-  } else {
-    fetchUrl = cleanUrl;
-  }
-
-  const proxyUrl = '/api/proxy?url=' + encodeURIComponent(fetchUrl);
-  const res = await fetch(proxyUrl);
-  if (!res.ok) throw new Error(`Proxy respondeu ${res.status} ao carregar provas.`);
-  const arrayBuffer = await res.arrayBuffer();
+  const arrayBuffer = await fetchSpreadsheetBuffer(url, 'provas');
   const XLSX = await getXLSX();
   const wb   = XLSX.read(arrayBuffer, { type: 'array' });
 
@@ -888,21 +988,7 @@ export const fetchProvas = async (url) => {
 export const fetchConceitos = async (url) => {
   if (!url) return [];
   
-  // Limpa e constrói a URL de exportação XLSX via proxy interno
-  const cleanCUrl = url.trim();
-  const idMatchC = cleanCUrl.match(/\/d\/([^/\s]+)/);
-  let fetchCUrl;
-  if (idMatchC) {
-    const cleanId = idMatchC[1].replace(/\s+/g, '');
-    fetchCUrl = `https://docs.google.com/spreadsheets/d/${cleanId}/export?format=xlsx`;
-  } else {
-    fetchCUrl = cleanCUrl;
-  }
-
-  const proxyUrl = '/api/proxy?url=' + encodeURIComponent(fetchCUrl);
-  const res         = await fetch(proxyUrl);
-  if (!res.ok) throw new Error(`Proxy respondeu ${res.status} ao carregar conceitos.`);
-  const arrayBuffer = await res.arrayBuffer();
+  const arrayBuffer = await fetchSpreadsheetBuffer(url, 'conceitos');
   const XLSX        = await getXLSX();
   const wb          = XLSX.read(arrayBuffer, { type: 'array' });
   let todosConceitos = [];
@@ -1257,20 +1343,7 @@ export const fetchDisciplinaSheet = async (url) => {
   if (!url) return null;
 
   try {
-    const cleanUrl = url.trim();
-    const idMatch = cleanUrl.match(/\/d\/([^/\s]+)/);
-    let fetchUrl;
-    if (idMatch) {
-      const cleanId = idMatch[1].replace(/\s+/g, '');
-      fetchUrl = `https://docs.google.com/spreadsheets/d/${cleanId}/export?format=xlsx`;
-    } else {
-      fetchUrl = cleanUrl;
-    }
-
-    const proxyUrl = '/api/proxy?url=' + encodeURIComponent(fetchUrl);
-    const res = await fetch(proxyUrl);
-    if (!res.ok) throw new Error(`Proxy respondeu ${res.status} ao carregar planilha de disciplinas.`);
-    const arrayBuffer = await res.arrayBuffer();
+    const arrayBuffer = await fetchSpreadsheetBuffer(url, 'planilha de disciplinas');
     const XLSX = await getXLSX();
     const wb = XLSX.read(arrayBuffer, { type: 'array' });
 
@@ -1369,9 +1442,10 @@ export const fetchDisciplinaSheet = async (url) => {
       bimestres: Array.from(new Set(parsedRows.map(r => r.bimestre).filter(Boolean))),
     };
   } catch (error) {
+    if (error?.code === 'PRIVATE_SHEET') throw error;
     console.error('[fetchDisciplinaSheet] Falhou:', error.message);
     throw new Error(
-      'Não foi possível carregar a planilha de disciplinas. Verifique se o link está correto e se o arquivo está público.'
+      'Não foi possível carregar a planilha de disciplinas. Verifique se o link está correto ou conecte sua conta Google.'
     );
   }
 };
@@ -1383,20 +1457,7 @@ export const fetchDisciplinaSheet = async (url) => {
 export const fetchItinerario = async (url) => {
   if (!url) return [];
 
-  const cleanUrl = url.trim();
-  const idMatch = cleanUrl.match(/\/d\/([^/\s]+)/);
-  let fetchUrl;
-  if (idMatch) {
-    const cleanId = idMatch[1].replace(/\s+/g, '');
-    fetchUrl = `https://docs.google.com/spreadsheets/d/${cleanId}/export?format=xlsx`;
-  } else {
-    fetchUrl = cleanUrl;
-  }
-
-  const proxyUrl = '/api/proxy?url=' + encodeURIComponent(fetchUrl);
-  const res = await fetch(proxyUrl);
-  if (!res.ok) throw new Error(`Proxy respondeu ${res.status} ao carregar itinerário formativo.`);
-  const arrayBuffer = await res.arrayBuffer();
+  const arrayBuffer = await fetchSpreadsheetBuffer(url, 'itinerário formativo');
   const XLSX = await getXLSX();
   const wb = XLSX.read(arrayBuffer, { type: 'array' });
 

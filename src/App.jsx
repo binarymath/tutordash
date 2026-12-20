@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { normalizeName, parseGrade, formatDisciplina, toScale10, getSerieFromTurma, formatTurma, resolveStudentActiveTurma, isStudentActive, getBimestreNum, formatPeriodLongLabel } from './utils/helpers';
 import { buildChartDataMapao, buildChartDataProva } from './utils/buildChartData';
 import { getEmbeddedNotesForUrl } from './services/api';
+import { getGoogleAuthState, subscribeGoogleAuth, signInWithGoogle } from './services/googleAuth';
 import { useStudents } from './hooks/useStudents';
 import { useNotes } from './hooks/useNotes';
 import { useProvas } from './hooks/useProvas';
@@ -487,8 +488,23 @@ const App = () => {
   const isSyncing = hasLgpdConsent && (isFetchingStudents || isFetchingNotes || isFetchingProvas || isFetchingConceitos);
   
   const [manualError, setManualError] = useState(null);
+  const [googleAuth, setGoogleAuth] = useState(() => getGoogleAuthState());
+
+  useEffect(() => {
+    return subscribeGoogleAuth((nextState) => {
+      setGoogleAuth(nextState);
+      if (nextState.isConnected) {
+        setManualError(null);
+        queryClient.invalidateQueries();
+      }
+    });
+  }, [queryClient]);
 
   const queryError = errorStudents || errorNotes || errorProvas || errorConceitos;
+  const isPrivateSheetError = Boolean(
+    queryError?.code === 'PRIVATE_SHEET' ||
+    String(manualError || queryError?.message || '').toLowerCase().includes('planilha é privada')
+  );
   const error = manualError || (queryError ? queryError.message : null);
   const setError = setManualError;
 
@@ -1311,10 +1327,41 @@ const App = () => {
         )}
 
         {error && (
-          <div className="fixed bottom-6 right-6 bg-red-50 text-red-600 p-4 rounded-xl border border-red-100 shadow-xl flex items-center gap-3 font-bold text-sm max-w-sm z-50">
-            <AlertCircle className="shrink-0" />
-            <p className="flex-1">{error}</p>
-            <button onClick={() => setError(null)}><X className="w-4 h-4 ml-2 shrink-0" /></button>
+          <div className="fixed bottom-6 right-6 bg-red-50 text-red-700 p-4 rounded-xl border border-red-200 shadow-xl flex flex-col gap-2.5 text-sm max-w-sm z-50">
+            <div className="flex items-start gap-3 font-bold">
+              <AlertCircle className="shrink-0 mt-0.5 text-red-600" />
+              <p className="flex-1 leading-snug">{error}</p>
+              <button onClick={() => setError(null)} aria-label="Fechar alerta">
+                <X className="w-4 h-4 ml-1 shrink-0" />
+              </button>
+            </div>
+            {isPrivateSheetError && (
+              <div className="flex items-center justify-end gap-2 pt-1 border-t border-red-200/70">
+                {googleAuth.hasClientId ? (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await signInWithGoogle();
+                      } catch (err) {
+                        setError(err?.message || 'Não foi possível conectar com o Google.');
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    Conectar com Google
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowSettings(true)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    Configurar acesso privado
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
 
