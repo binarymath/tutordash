@@ -48,7 +48,10 @@ export default async function handler(req, res) {
     if (response.status === 302 || response.status === 401 || response.status === 403) {
       return res
         .status(403)
-        .json({ error: 'Acesso Negado. Verifique se a planilha está partilhada com o link público.' });
+        .json({
+          error: 'Planilha privada. Conecte sua conta Google no TutorDash para acessá-la sem torná-la pública.',
+          code: 'PRIVATE_SHEET',
+        });
     }
 
     if (!response.ok) {
@@ -57,7 +60,19 @@ export default async function handler(req, res) {
         .json({ error: `O servidor de destino respondeu com ${response.status}` });
     }
 
-    const contentType = response.headers.get('content-type');
+    const contentType = response.headers.get('content-type') || '';
+    const finalUrl = response.url || '';
+    const isGoogleLoginRedirect =
+      finalUrl.includes('accounts.google.com') ||
+      contentType.toLowerCase().includes('text/html');
+
+    if (isGoogleLoginRedirect) {
+      return res.status(403).json({
+        error: 'Planilha privada. Conecte sua conta Google no TutorDash para acessá-la sem torná-la pública.',
+        code: 'PRIVATE_SHEET',
+      });
+    }
+
     if (contentType) {
       res.setHeader('Content-Type', contentType);
     }

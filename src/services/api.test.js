@@ -31,6 +31,7 @@ import {
 } from './api';
 
 import * as XLSX from 'xlsx';
+import { __setGoogleAuthForTests, clearGoogleAuthSession } from './googleAuth';
 
 // ── Helpers de mock ──────────────────────────────────────────────────────────
 
@@ -348,6 +349,50 @@ describe('fetchStudents', () => {
     const isUnified = await inspectStudentsSpreadsheetFormat(url);
     expect(isUnified).toBe(true);
     expect(isUnifiedStudentsUrl(url)).toBe(true);
+  });
+
+  it('identifica planilha privada quando proxy devolve HTML de login do Google em vez de erro genérico de formato', async () => {
+    const htmlBytes = new TextEncoder().encode('<!doctype html><html><body>accounts.google.com Sign in</body></html>');
+    const ab = htmlBytes.buffer.slice(htmlBytes.byteOffset, htmlBytes.byteOffset + htmlBytes.byteLength);
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'text/html; charset=utf-8' },
+      arrayBuffer: async () => ab,
+    });
+
+    await expect(
+      fetchStudents('https://docs.google.com/spreadsheets/d/PRIVADA_HTML/edit')
+    ).rejects.toThrow(/planilha é privada/i);
+  });
+
+  it('usa Google Drive API com Bearer token quando usuário está autenticado via Google OAuth', async () => {
+    __setGoogleAuthForTests({
+      accessToken: 'fake-oauth-token',
+      email: 'prof@escola.sp.gov.br',
+      expiresAt: Date.now() + 3600_000,
+    });
+
+    mockFetch();
+    mockXLSX([
+      ['Aluno', 'Tutor', 'Status'],
+      ['Lucas Oliveira', 'Bruno Oliveira', 'Ativo'],
+    ], ['6A']);
+
+    try {
+      const result = await fetchStudents('https://docs.google.com/spreadsheets/d/PRIVATE_SHEET_ID/edit');
+      expect(result).toHaveLength(1);
+      expect(result[0].turma).toBe('6A');
+      expect(result[0].tutor).toBe('Bruno Oliveira');
+      expect(global.fetch).toHaveBeenCalledWith(
+        expect.stringContaining('https://www.googleapis.com/drive/v3/files/PRIVATE_SHEET_ID/export'),
+        expect.objectContaining({
+          headers: { Authorization: 'Bearer fake-oauth-token' },
+        })
+      );
+    } finally {
+      clearGoogleAuthSession();
+    }
   });
 });
 
