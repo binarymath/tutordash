@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { normalizeName, parseGrade, formatDisciplina, toScale10, getSerieFromTurma, formatTurma, resolveStudentActiveTurma, isStudentActive, getBimestreNum, formatPeriodLongLabel } from './utils/helpers';
 import { buildChartDataMapao, buildChartDataProva } from './utils/buildChartData';
 import { getEmbeddedNotesForUrl } from './services/api';
-import { getGoogleAuthState, subscribeGoogleAuth, signInWithGoogle } from './services/googleAuth';
+import { getGoogleAuthState, subscribeGoogleAuth, signInWithGoogle, preloadGoogleIdentityScript } from './services/googleAuth';
 import { useStudents } from './hooks/useStudents';
 import { useNotes } from './hooks/useNotes';
 import { useProvas } from './hooks/useProvas';
@@ -491,6 +491,7 @@ const App = () => {
   const [googleAuth, setGoogleAuth] = useState(() => getGoogleAuthState());
 
   useEffect(() => {
+    preloadGoogleIdentityScript();
     return subscribeGoogleAuth((nextState) => {
       setGoogleAuth(nextState);
       if (nextState.isConnected) {

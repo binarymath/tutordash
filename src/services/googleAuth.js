@@ -11,13 +11,46 @@ const DRIVE_READONLY_SCOPES = [
   'https://www.googleapis.com/auth/userinfo.email',
 ].join(' ');
 const CUSTOM_CLIENT_ID_KEY = 'tutordash_google_client_id';
+const SESSION_AUTH_KEY = 'tutordash_google_session';
 
 let gisLoadPromise = null;
-let authState = {
-  accessToken: null,
-  email: '',
-  expiresAt: 0,
+
+const readStoredSession = () => {
+  try {
+    if (typeof sessionStorage === 'undefined') {
+      return { accessToken: null, email: '', expiresAt: 0 };
+    }
+    const raw = sessionStorage.getItem(SESSION_AUTH_KEY);
+    if (!raw) return { accessToken: null, email: '', expiresAt: 0 };
+    const parsed = JSON.parse(raw);
+    if (parsed?.accessToken && parsed?.expiresAt && Date.now() < parsed.expiresAt - 30_000) {
+      return {
+        accessToken: String(parsed.accessToken),
+        email: String(parsed.email || ''),
+        expiresAt: Number(parsed.expiresAt) || 0,
+      };
+    }
+    sessionStorage.removeItem(SESSION_AUTH_KEY);
+  } catch {
+    // ambiente sem sessionStorage
+  }
+  return { accessToken: null, email: '', expiresAt: 0 };
 };
+
+const writeStoredSession = (state) => {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    if (state?.accessToken) {
+      sessionStorage.setItem(SESSION_AUTH_KEY, JSON.stringify(state));
+    } else {
+      sessionStorage.removeItem(SESSION_AUTH_KEY);
+    }
+  } catch {
+    // ambiente sem sessionStorage
+  }
+};
+
+let authState = readStoredSession();
 
 const listeners = new Set();
 
@@ -76,6 +109,7 @@ export const getValidGoogleAccessToken = () => {
   // Margem de segurança de 30s antes da expiração
   if (authState.expiresAt && Date.now() >= authState.expiresAt - 30_000) {
     authState = { accessToken: null, email: '', expiresAt: 0 };
+    writeStoredSession(authState);
     notifyListeners();
     return null;
   }
@@ -106,6 +140,7 @@ export const subscribeGoogleAuth = (listener) => {
 
 export const clearGoogleAuthSession = () => {
   authState = { accessToken: null, email: '', expiresAt: 0 };
+  writeStoredSession(authState);
   notifyListeners();
 };
 
@@ -115,6 +150,7 @@ export const __setGoogleAuthForTests = (nextState) => {
     email: nextState?.email || '',
     expiresAt: nextState?.expiresAt || (nextState?.accessToken ? Date.now() + 3600_000 : 0),
   };
+  writeStoredSession(authState);
   notifyListeners();
 };
 
@@ -129,9 +165,23 @@ const loadGoogleIdentityScript = () => {
 
   if (!gisLoadPromise) {
     gisLoadPromise = new Promise((resolve, reject) => {
+      const resolveIfReady = () => {
+        if (window.google?.accounts?.oauth2) {
+          resolve(window.google);
+          return true;
+        }
+        return false;
+      };
+
       const existing = document.querySelector(`script[src="${GIS_SCRIPT_URL}"]`);
       if (existing) {
-        existing.addEventListener('load', () => resolve(window.google));
+        if (resolveIfReady()) return;
+        existing.addEventListener('load', () => {
+          if (!resolveIfReady()) {
+            gisLoadPromise = null;
+            reject(new Error('SDK de autenticação do Google indisponível.'));
+          }
+        });
         existing.addEventListener('error', () => {
           gisLoadPromise = null;
           reject(new Error('Não foi possível carregar o serviço de login do Google.'));
@@ -144,9 +194,7 @@ const loadGoogleIdentityScript = () => {
       script.async = true;
       script.defer = true;
       script.onload = () => {
-        if (window.google?.accounts?.oauth2) {
-          resolve(window.google);
-        } else {
+        if (!resolveIfReady()) {
           gisLoadPromise = null;
           reject(new Error('SDK de autenticação do Google indisponível.'));
         }
@@ -162,6 +210,11 @@ const loadGoogleIdentityScript = () => {
   return gisLoadPromise;
 };
 
+export const preloadGoogleIdentityScript = () => {
+  if (!getGoogleClientId()) return;
+  loadGoogleIdentityScript().catch(() => {});
+};
+
 const fetchGoogleUserEmail = async (accessToken) => {
   try {
     const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
@@ -175,16 +228,7 @@ const fetchGoogleUserEmail = async (accessToken) => {
   }
 };
 
-export const signInWithGoogle = async ({ prompt = 'select_account' } = {}) => {
-  const clientId = getGoogleClientId();
-  if (!clientId) {
-    throw new Error(
-      'Client ID do Google OAuth não configurado. Defina VITE_GOOGLE_CLIENT_ID na Vercel ou informe o Client ID nas Configurações.'
-    );
-  }
-
-  const google = await loadGoogleIdentityScript();
-
+const requestTokenFromGoogle = (google, clientId, prompt) => {
   return new Promise((resolve, reject) => {
     const tokenClient = google.accounts.oauth2.initTokenClient({
       client_id: clientId,
@@ -204,19 +248,45 @@ export const signInWithGoogle = async ({ prompt = 'select_account' } = {}) => {
           email,
           expiresAt: Date.now() + expiresInSec * 1000,
         };
+        writeStoredSession(authState);
         notifyListeners();
         resolve(getGoogleAuthState());
       },
       error_callback: (err) => {
-        const msg = err?.type === 'popup_closed'
-          ? 'Janela de login do Google fechada antes da conclusão.'
-          : 'Não foi possível abrir o login do Google. Verifique se pop-ups estão permitidos.';
-        reject(new Error(msg));
+        if (err?.type === 'popup_failed_to_open') {
+          reject(new Error('O navegador bloqueou a janela de login do Google. Permita pop-ups para este site e tente novamente.'));
+          return;
+        }
+        if (err?.type === 'popup_closed') {
+          reject(new Error('Login com Google não concluído (janela fechada). Se apareceu erro na janela do Google, verifique no Google Cloud Console se https://tutordashdracker.vercel.app está em Origens JavaScript autorizadas e seu e-mail em Usuários de teste.'));
+          return;
+        }
+        reject(new Error('Não foi possível abrir o login do Google. Verifique se pop-ups estão permitidos.'));
       },
     });
 
     tokenClient.requestAccessToken({ prompt });
   });
+};
+
+export const signInWithGoogle = ({ prompt = 'select_account' } = {}) => {
+  const clientId = getGoogleClientId();
+  if (!clientId) {
+    return Promise.reject(
+      new Error(
+        'Client ID do Google OAuth não configurado. Defina VITE_GOOGLE_CLIENT_ID na Vercel ou informe o Client ID nas Configurações.'
+      )
+    );
+  }
+
+  // Mantém a abertura do pop-up síncrona dentro do clique do usuário quando o SDK já está carregado
+  if (typeof window !== 'undefined' && window.google?.accounts?.oauth2) {
+    return requestTokenFromGoogle(window.google, clientId, prompt);
+  }
+
+  return loadGoogleIdentityScript().then((google) =>
+    requestTokenFromGoogle(google, clientId, prompt)
+  );
 };
 
 export const signOutGoogle = () => {
