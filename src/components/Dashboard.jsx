@@ -78,7 +78,7 @@ const renderScoreBadge = (scoreStr, isCurrentBim = false, isProminent = false) =
   }
   return (
     <span className={`inline-flex items-center justify-center rounded-lg border ${badgeStyle} ${
-      isProminent ? 'text-sm font-black min-w-[76px] px-4 py-1 shadow-2xs' : 'text-xs font-semibold px-2.5 py-0.5'
+      isProminent ? 'text-sm font-black min-w-[76px] px-4 py-1 shadow-sm' : 'text-xs font-semibold px-2.5 py-0.5'
     } ${isCurrentBim ? 'ring-1 ring-blue-500/30' : ''}`}>
       {scoreStr}
     </span>
@@ -1185,7 +1185,7 @@ const Dashboard = ({
                         aria-label="Selecionar Bimestre ou Média Geral"
                         value={selectedBimestre}
                         onChange={(e) => setSelectedBimestre(e.target.value)}
-                        className="appearance-none bg-slate-50 hover:bg-slate-100/80 focus:bg-white text-slate-800 text-sm sm:text-base font-bold pl-9 pr-8 py-1.5 rounded-xl border border-slate-200/80 hover:border-slate-300 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/10 transition-all cursor-pointer shadow-2xs"
+                        className="appearance-none bg-slate-50 hover:bg-slate-100/80 focus:bg-white text-slate-800 text-sm sm:text-base font-bold pl-9 pr-8 py-1.5 rounded-xl border border-slate-200/80 hover:border-slate-300 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/10 transition-all cursor-pointer shadow-sm"
                       >
                         {[...availableBimestres].reverse().map(bNum => {
                           const isLatest = bNum === latestBimestre;
@@ -1214,14 +1214,14 @@ const Dashboard = ({
                       <button
                         type="button"
                         onClick={() => onOpenTraceability(selectedBimestre === 'geral' ? String(latestBimestre || 1) : selectedBimestre, currentAnalyzedTurma)}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 text-slate-700 hover:text-blue-700 border border-slate-200/80 hover:border-slate-300 shadow-2xs transition-all cursor-pointer group"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 text-slate-700 hover:text-blue-700 border border-slate-200/80 hover:border-slate-300 shadow-sm transition-all cursor-pointer group"
                         title="Auditoria dos lançamentos de notas do conselho bimestral"
                         aria-label="Abrir auditoria de lançamentos de notas"
                       >
                         <ClipboardList className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-600 transition-colors" />
                         <span>Lançamentos</span>
                         {pedagogicalStats.hasMapaoNoPeriodo && pedagogicalStats.emLancamento > 0 && (
-                          <span className="px-1.5 py-0.2 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200/60 ml-0.5">
+                          <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200/60 ml-0.5">
                             {pedagogicalStats.emLancamento}
                           </span>
                         )}
@@ -1273,7 +1273,7 @@ const Dashboard = ({
                     onClick={() => { setFilterMode('tutor'); setSelectedValue('Todos'); }}
                     className={`px-3 py-1.5 text-xs font-bold rounded-lg whitespace-nowrap transition-all cursor-pointer ${
                       filterMode === 'tutor'
-                        ? 'bg-white shadow-2xs text-blue-700 border border-slate-200/60'
+                        ? 'bg-white shadow-sm text-blue-700 border border-slate-200/60'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -1283,7 +1283,7 @@ const Dashboard = ({
                     onClick={() => { setFilterMode('serie'); setSelectedValue('Todos'); }}
                     className={`px-3 py-1.5 text-xs font-bold rounded-lg whitespace-nowrap transition-all cursor-pointer ${
                       filterMode === 'serie'
-                        ? 'bg-white shadow-2xs text-blue-700 border border-slate-200/60'
+                        ? 'bg-white shadow-sm text-blue-700 border border-slate-200/60'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -1293,7 +1293,7 @@ const Dashboard = ({
                     onClick={() => { setFilterMode('turma'); setSelectedValue('Todos'); }}
                     className={`px-3 py-1.5 text-xs font-bold rounded-lg whitespace-nowrap transition-all cursor-pointer ${
                       filterMode === 'turma'
-                        ? 'bg-white shadow-2xs text-blue-700 border border-slate-200/60'
+                        ? 'bg-white shadow-sm text-blue-700 border border-slate-200/60'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -1305,7 +1305,7 @@ const Dashboard = ({
                     title="Alternar exibição do Ranking Top 5"
                     className={`px-3 py-1.5 text-xs font-bold rounded-lg whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${
                       showRanking
-                        ? 'bg-amber-500 text-white shadow-2xs font-black'
+                        ? 'bg-amber-500 text-white shadow-sm font-black'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -1320,7 +1320,7 @@ const Dashboard = ({
                 {/* Dropdown de Opções */}
                 <select
                   aria-label="Filtrar por tutor ou turma"
-                  className="bg-slate-50 hover:bg-slate-100 focus:bg-white border border-slate-200/80 focus:border-blue-500 rounded-xl py-1.5 px-3 text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/10 transition-all shadow-2xs cursor-pointer min-w-[160px] flex-1 sm:flex-initial"
+                  className="bg-slate-50 hover:bg-slate-100 focus:bg-white border border-slate-200/80 focus:border-blue-500 rounded-xl py-1.5 px-3 text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/10 transition-all shadow-sm cursor-pointer min-w-[160px] flex-1 sm:flex-initial"
                   value={selectedValue}
                   onChange={e => setSelectedValue(e.target.value)}
                 >
@@ -1475,7 +1475,7 @@ const Dashboard = ({
                   <button
                     type="button"
                     onClick={() => setShowMapaoAuditModal(true)}
-                    className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 text-center border border-amber-200/80 px-2 py-0.5 rounded-md cursor-pointer transition-all shadow-2xs group"
+                    className="mt-2 inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 hover:bg-amber-100 text-center border border-amber-200/80 px-2 py-0.5 rounded-md cursor-pointer transition-all shadow-sm group"
                     title="Clique para ver detalhes dos alunos divergentes do Mapão"
                   >
                     <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0 group-hover:scale-110 transition-transform" />
@@ -1628,14 +1628,14 @@ const Dashboard = ({
                     title="Exibir disciplinas avaliadas na Prova Paulista para o período selecionado e sua média"
                     className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
                       showProvaPaulista 
-                        ? 'bg-blue-600 text-white shadow-xs' 
+                        ? 'bg-blue-600 text-white shadow-sm' 
                         : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                     }`}
                   >
                     <span className={`w-2 h-2 rounded-full ${showProvaPaulista ? 'bg-white' : 'bg-blue-500'}`} />
                     <span>Prova Paulista</span>
                     {ppDisciplinasList.length > 0 && (
-                      <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
                         showProvaPaulista ? 'bg-blue-700/80 text-blue-100' : 'bg-slate-200 text-slate-700'
                       }`}>
                         {ppDisciplinasList.length}
@@ -1649,14 +1649,14 @@ const Dashboard = ({
                     title="Exibir disciplinas do Conselho de Classe (boletim) para o período selecionado e sua média"
                     className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
                       showConselhoClasse 
-                        ? 'bg-indigo-600 text-white shadow-xs' 
+                        ? 'bg-indigo-600 text-white shadow-sm' 
                         : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                     }`}
                   >
                     <span className={`w-2 h-2 rounded-full ${showConselhoClasse ? 'bg-white' : 'bg-indigo-500'}`} />
                     <span>Conselho de Classe</span>
                     {ccDisciplinasList.length > 0 && (
-                      <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
                         showConselhoClasse ? 'bg-indigo-700/80 text-indigo-100' : 'bg-slate-200 text-slate-700'
                       }`}>
                         {ccDisciplinasList.length}
@@ -1671,14 +1671,14 @@ const Dashboard = ({
                       title="Exibir componentes do Itinerário Digital para o período selecionado e sua média"
                       className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
                         showItinerario 
-                          ? 'bg-sky-600 text-white shadow-xs' 
+                          ? 'bg-sky-600 text-white shadow-sm' 
                           : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                       }`}
                     >
                       <span className={`w-2 h-2 rounded-full ${showItinerario ? 'bg-white' : 'bg-sky-500'}`} />
                       <span>Itinerário Digital</span>
                       {itinerarioDisciplinasList.length > 0 && (
-                        <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
                           showItinerario ? 'bg-sky-700/80 text-sky-100' : 'bg-slate-200 text-slate-700'
                         }`}>
                           {itinerarioDisciplinasList.length}
@@ -1693,7 +1693,7 @@ const Dashboard = ({
                     title="Exibir somente as médias consolidadas do Conselho de Classe, Prova Paulista e Itinerário Digital"
                     className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
                       isMediasOnly 
-                        ? 'bg-white text-slate-900 shadow-2xs border border-slate-200/80 font-bold' 
+                        ? 'bg-white text-slate-900 shadow-sm border border-slate-200/80 font-bold' 
                         : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                     }`}
                   >
@@ -1707,7 +1707,7 @@ const Dashboard = ({
               <button
                 onClick={handleExportExcel}
                 title="Baixar Tabela em Excel"
-                className="px-3.5 py-1.5 text-slate-700 hover:text-blue-700 bg-white hover:bg-blue-50 rounded-xl transition-all border border-slate-200 hover:border-blue-300 flex items-center justify-center gap-1.5 shadow-2xs text-xs font-semibold cursor-pointer"
+                className="px-3.5 py-1.5 text-slate-700 hover:text-blue-700 bg-white hover:bg-blue-50 rounded-xl transition-all border border-slate-200 hover:border-blue-300 flex items-center justify-center gap-1.5 shadow-sm text-xs font-semibold cursor-pointer"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-blue-600" />
                 <span>Baixar Excel</span>
@@ -1722,24 +1722,24 @@ const Dashboard = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-separate border-spacing-0">
                 <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase tracking-wider select-none">
-                  {/* Linha 1: Colunas Fixas (rowSpan=2) e Super-Headers de Categorias */}
+                  {/* Linha 1: Colunas Fixas e Super-Headers de Categorias */}
                   <tr>
                     <th 
-                      rowSpan={2} 
+                      rowSpan={isInicioAno ? 1 : 2} 
                       className="px-5 py-3 cursor-pointer hover:bg-slate-100 transition-colors w-24 align-middle border-b border-slate-200/80 bg-slate-50" 
                       onClick={() => handleHeaderSort('turma')}
                     >
                       <div className="flex items-center gap-1.5">Turma <SortIcon columnKey="turma" sortConfig={sortConfig} /></div>
                     </th>
                     <th 
-                      rowSpan={2} 
+                      rowSpan={isInicioAno ? 1 : 2} 
                       className="px-5 py-3 cursor-pointer hover:bg-slate-100 transition-colors w-44 align-middle border-b border-slate-200/80 bg-slate-50" 
                       onClick={() => handleHeaderSort('tutor')}
                     >
                       <div className="flex items-center gap-1.5">Tutor <SortIcon columnKey="tutor" sortConfig={sortConfig} /></div>
                     </th>
                     <th 
-                      rowSpan={2} 
+                      rowSpan={isInicioAno ? 1 : 2} 
                       className="px-5 py-3 cursor-pointer hover:bg-slate-100 transition-colors align-middle border-b border-r border-slate-200/80 sticky left-0 z-20 bg-slate-50 shadow-[4px_0_6px_-2px_rgba(0,0,0,0.06)] min-w-[240px] max-w-[320px]" 
                       onClick={() => handleHeaderSort('alunos')}
                     >
@@ -1749,7 +1749,6 @@ const Dashboard = ({
                     {/* Visão Início do Ano: Situação */}
                     {isInicioAno && (
                       <th
-                        rowSpan={2}
                         className="px-6 py-3 text-center align-middle bg-slate-50 text-slate-600 font-bold border-b border-slate-200/80 text-[10px] uppercase tracking-wider min-w-[140px]"
                       >
                         Situação
@@ -1808,6 +1807,7 @@ const Dashboard = ({
                   </tr>
 
                   {/* Linha 2: Disciplinas e Médias individuais */}
+                  {!isInicioAno && (
                   <tr>
                     {/* Visão de Médias: Sub-colunas dinâmicas */}
                     {!isInicioAno && isMediasOnly && (
@@ -1971,6 +1971,7 @@ const Dashboard = ({
                       </>
                     )}
                   </tr>
+                  )}
                 </thead>
                 <tbody>
                   {displayedStudents.map((student, i) => {
@@ -2023,7 +2024,7 @@ const Dashboard = ({
                               const isTutorMatch = checkIsTutor(student.tutor, student.notes?.[0]?.teacher);
                               return (
                                 <div className="flex gap-1.5 flex-wrap items-center mt-0.5">
-                                  <span className={`inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] font-medium border ${
+                                  <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium border ${
                                     isTutorMatch ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-50 text-slate-700 border-slate-200'
                                   }`}>
                                     📝 {student.notes?.[0]?.teacher} • Total: {student.noteCount} • Última: {student.lastNoteDate}

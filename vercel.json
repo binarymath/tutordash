@@ -1,7 +1,7 @@
 {
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/((?!api/|assets/|vite\\.svg|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ],
@@ -16,11 +16,11 @@
       ]
     },
     {
-      "source": "/((?!assets/).*)",
+      "source": "/((?!assets/|api/).*)",
       "headers": [
         {
           "key": "Cache-Control",
-          "value": "max-age=0, must-revalidate"
+          "value": "no-cache, no-store, must-revalidate"
         }
       ]
     }

@@ -219,7 +219,7 @@ const ConfigModal = ({ activeProfile, profiles, changeProfile, saveProfile, dele
       ? { ...localConfig, notesUrl: '' }
       : localConfig;
     saveProfile(activeProfile, configToSave);
-    onLoad();
+    onLoad(configToSave);
     onClose();
   };
 
@@ -775,7 +775,7 @@ const ConfigModal = ({ activeProfile, profiles, changeProfile, saveProfile, dele
               <div className="relative">
                 <input
                   type="text"
-                  className="w-full bg-white border border-indigo-200 rounded-xl py-2.5 pl-3.5 pr-10 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 font-medium transition-all shadow-xs"
+                  className="w-full bg-white border border-indigo-200 rounded-xl py-2.5 pl-3.5 pr-10 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 font-medium transition-all shadow-sm"
                   value={localConfig.disciplinaUrl || ''}
                   onChange={e => setLocalConfig({ ...localConfig, disciplinaUrl: e.target.value })}
                   placeholder="Link Planilha Disciplinas (Google Sheets)..."

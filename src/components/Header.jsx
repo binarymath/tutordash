@@ -42,7 +42,7 @@ const Header = ({
 
             {/* Seletor de Períodos / Ambientes Isolados */}
             {hasLgpdConsent && profiles && (visibleProfiles.length > 0 || profileKeys.length > 0) && (
-              <div className="flex items-center bg-slate-100 p-1 rounded-2xl gap-1 border border-slate-200/80 shadow-2xs ml-1 sm:ml-2">
+              <div className="flex items-center bg-slate-100 p-1 rounded-2xl gap-1 border border-slate-200/80 shadow-sm ml-1 sm:ml-2">
                 {visibleProfiles.map(nome => {
                   const isActive = activeProfile === nome;
                   return (
@@ -52,7 +52,7 @@ const Header = ({
                         onClick={() => onChangeProfile && onChangeProfile(nome)}
                         className={`px-3 py-1 rounded-xl text-xs font-bold transition-all duration-150 cursor-pointer ${
                           isActive
-                            ? 'bg-white text-blue-700 shadow-xs border border-slate-200/90 font-black'
+                            ? 'bg-white text-blue-700 shadow-sm border border-slate-200/90 font-black'
                             : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                         }`}
                         title={`Alternar para o período ${nome}`}
@@ -139,7 +139,7 @@ const Header = ({
                       href={link.url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex items-center gap-1 bg-slate-50 hover:bg-slate-100 text-slate-700 px-2.5 py-1.5 rounded-xl text-xs font-bold border border-slate-200 shadow-2xs transition-all max-w-[130px] truncate"
+                      className="flex items-center gap-1 bg-slate-50 hover:bg-slate-100 text-slate-700 px-2.5 py-1.5 rounded-xl text-xs font-bold border border-slate-200 shadow-sm transition-all max-w-[130px] truncate"
                       title={`${link.title} (${link.url})`}
                     >
                       <ExternalLink className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
@@ -152,7 +152,7 @@ const Header = ({
               {/* Botão Adicionar ao lado esquerdo do botão Anotações */}
               <button
                 onClick={onOpenLinksModal}
-                className="flex items-center gap-1.5 bg-gradient-to-b from-slate-50 to-slate-100 hover:from-slate-100 hover:to-slate-200 text-slate-700 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold border border-slate-300 border-b-[3px] border-b-slate-400 shadow-xs hover:shadow active:border-b active:translate-y-[2px] transition-all cursor-pointer"
+                className="flex items-center gap-1.5 bg-gradient-to-b from-slate-50 to-slate-100 hover:from-slate-100 hover:to-slate-200 text-slate-700 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold border border-slate-300 border-b-[3px] border-b-slate-400 shadow-sm hover:shadow active:border-b active:translate-y-[2px] transition-all cursor-pointer"
                 title="Adicionar links e planilhas importantes"
               >
                 <Plus className="w-4 h-4 text-blue-600" /> Adicionar
@@ -162,7 +162,7 @@ const Header = ({
                   href={config.formLink}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-2 bg-gradient-to-b from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold border border-blue-600 border-b-[3px] border-b-blue-800 shadow-xs hover:shadow active:border-b active:translate-y-[2px] transition-all cursor-pointer"
+                  className="flex items-center gap-2 bg-gradient-to-b from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold border border-blue-600 border-b-[3px] border-b-blue-800 shadow-sm hover:shadow active:border-b active:translate-y-[2px] transition-all cursor-pointer"
                 >
                   <ExternalLink className="w-4 h-4" /> Anotações
                 </a>
