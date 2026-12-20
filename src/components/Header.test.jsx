@@ -217,8 +217,9 @@ describe('Header', () => {
     expect(screen.queryByText(/Gestão Escolar/i)).not.toBeInTheDocument();
   });
 
-  it('permite renomear período chamando onRenameProfile via modal discreto', () => {
-    const onRenameProfile = vi.fn();
+  it('abre diretamente o modal de configuração ao clicar na aba ativa ou no ícone de edição', () => {
+    const onOpenSettings = vi.fn();
+    const onChangeProfile = vi.fn();
     const profiles = {
       Principal: { studentsUrl: '' },
       'Ensino Fundamental': { studentsUrl: '' }
@@ -229,20 +230,22 @@ describe('Header', () => {
         {...defaultProps}
         activeProfile="Principal"
         profiles={profiles}
-        onRenameProfile={onRenameProfile}
+        onOpenSettings={onOpenSettings}
+        onChangeProfile={onChangeProfile}
       />
     );
 
-    const renameBtn = screen.getByRole('button', { name: /renomear principal/i });
-    expect(renameBtn).toBeInTheDocument();
-    fireEvent.click(renameBtn);
+    // Clicar na aba ativa abre o modal de configuração diretamente (sem modal de renomear)
+    fireEvent.click(screen.getByRole('button', { name: 'Principal' }));
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(onChangeProfile).not.toHaveBeenCalled();
+    expect(screen.queryByText('Renomear Período')).not.toBeInTheDocument();
 
-    expect(screen.getByText('Renomear Período')).toBeInTheDocument();
-    const input = screen.getByPlaceholderText('Ex: Ensino Médio');
-    fireEvent.change(input, { target: { value: 'Ensino Médio' } });
-
-    fireEvent.click(screen.getByRole('button', { name: /salvar/i }));
-    expect(onRenameProfile).toHaveBeenCalledWith('Principal', 'Ensino Médio');
+    // Clicar no ícone de edição (lápis) também abre o modal de configuração diretamente
+    const editBtn = screen.getByRole('button', { name: /editar configurações de principal/i });
+    fireEvent.click(editBtn);
+    expect(onOpenSettings).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Renomear Período')).not.toBeInTheDocument();
   });
 
   it('exibe botão "+ Novo Período" e permite criar novo período via modal', () => {
