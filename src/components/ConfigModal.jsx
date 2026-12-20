@@ -2,10 +2,17 @@
 // components/ConfigModal.jsx — Centro de Controle 360° do Sistema
 // ─────────────────────────────────────────────────────────────
 import React, { useState, useEffect } from 'react';
-import { X, Settings, BookMarked, Loader2, Plus, CheckCircle2, AlertCircle, ShieldCheck, Trash2, Pencil } from 'lucide-react';
+import { X, Settings, BookMarked, Loader2, Plus, CheckCircle2, AlertCircle, ShieldCheck, Trash2, Pencil, Lock, LogOut } from 'lucide-react';
 import PrivacyPolicyModal from './PrivacyPolicyModal';
 import PromptModal from './PromptModal';
 import { isUnifiedStudentsUrl, inspectStudentsSpreadsheetFormat } from '../services/api';
+import {
+  getGoogleAuthState,
+  subscribeGoogleAuth,
+  signInWithGoogle,
+  signOutGoogle,
+  setCustomGoogleClientId,
+} from '../services/googleAuth';
 
 // Função de validação inteligente de links em tempo real
 const validateUrl = (url, type = 'sheet') => {
@@ -100,8 +107,42 @@ const ConfigModal = ({ activeProfile, profiles, changeProfile, saveProfile, dele
   const [showPolicyModal, setShowPolicyModal] = useState(false);
   const [promptModal, setPromptModal] = useState(null);
   const [unifiedStatusByUrl, setUnifiedStatusByUrl] = useState({});
+  const [googleAuth, setGoogleAuth] = useState(() => getGoogleAuthState());
+  const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
+  const [googleError, setGoogleError] = useState('');
+  const [showClientIdSetup, setShowClientIdSetup] = useState(false);
+  const [clientIdInput, setClientIdInput] = useState(() => getGoogleAuthState().clientId || '');
   // Local state para editar as urls da aba atual antes de salvar
   const [localConfig, setLocalConfig] = useState(profiles[activeProfile] || { studentsUrl: '', notesUrl: '', provaUrl: '', conceitoUrl: '', formLink: '', disciplinaUrl: '', itinerarioUrl: '', customLinks: [] });
+
+  useEffect(() => {
+    return subscribeGoogleAuth((nextState) => {
+      setGoogleAuth(nextState);
+      if (nextState.isConnected) {
+        setUnifiedStatusByUrl({});
+      }
+    });
+  }, []);
+
+  const handleGoogleSignIn = async () => {
+    setGoogleError('');
+    setIsConnectingGoogle(true);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setGoogleError(err?.message || 'Não foi possível conectar com o Google.');
+    } finally {
+      setIsConnectingGoogle(false);
+    }
+  };
+
+  const handleSaveClientId = () => {
+    setCustomGoogleClientId(clientIdInput);
+    setGoogleError('');
+    if (clientIdInput.trim()) {
+      setShowClientIdSetup(false);
+    }
+  };
 
   // Quando o profile selecionado via props muda, atualiza o localConfig imediatamente
   useEffect(() => {
@@ -296,6 +337,104 @@ const ConfigModal = ({ activeProfile, profiles, changeProfile, saveProfile, dele
 
         {/* --- Lista de Fontes de Dados (1 Card por Linha) --- */}
         <div className="px-6 sm:px-8 py-6 overflow-y-auto flex-1 space-y-5 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-slate-200 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-slate-300">
+
+          {/* Acesso Seguro a Planilhas Privadas (Google OAuth 2.0) */}
+          <div className={`rounded-2xl border p-4 transition-all ${
+            googleAuth.isConnected
+              ? 'border-emerald-200 bg-emerald-50/40'
+              : 'border-slate-200/90 bg-slate-50/60'
+          }`}>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                  googleAuth.isConnected
+                    ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
+                    : 'bg-white text-slate-600 border-slate-200'
+                }`}>
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-black text-slate-800 uppercase tracking-wider">
+                      Acesso a Planilhas Privadas (Google)
+                    </span>
+                    {googleAuth.isConnected && (
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-full">
+                        Conectado
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {googleAuth.isConnected
+                      ? `Conectado${googleAuth.email ? ` como ${googleAuth.email}` : ''} (somente leitura). Planilhas privadas do seu Drive serão carregadas sem torná-las públicas.`
+                      : 'Conecte sua conta Google em modo somente leitura para carregar links privados do Drive sem torná-los públicos.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {googleAuth.isConnected ? (
+                  <button
+                    type="button"
+                    onClick={() => signOutGoogle()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-600 hover:text-rose-600 bg-white hover:bg-rose-50 border border-slate-200 hover:border-rose-200 transition-all cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Desconectar
+                  </button>
+                ) : googleAuth.hasClientId ? (
+                  <button
+                    type="button"
+                    onClick={handleGoogleSignIn}
+                    disabled={isConnectingGoogle}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 shadow-sm transition-all cursor-pointer"
+                  >
+                    {isConnectingGoogle ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
+                    {isConnectingGoogle ? 'Conectando...' : 'Conectar com Google'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowClientIdSetup(v => !v)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-blue-700 bg-white hover:bg-blue-50 border border-blue-200 transition-all cursor-pointer"
+                  >
+                    Configurar Google OAuth
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {!googleAuth.isConnected && showClientIdSetup && !googleAuth.hasEnvClientId && (
+              <div className="mt-3 pt-3 border-t border-slate-200/80 space-y-2">
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  Para habilitar o login com Google, informe seu <strong>OAuth 2.0 Client ID (Web)</strong> do Google Cloud Console (ou configure <code className="px-1 py-0.5 rounded bg-slate-200/70 text-[10px]">VITE_GOOGLE_CLIENT_ID</code> na Vercel com a Google Drive API ativa):
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={clientIdInput}
+                    onChange={e => setClientIdInput(e.target.value)}
+                    placeholder="Ex: 1234567890-abcdef.apps.googleusercontent.com"
+                    className="flex-1 bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveClientId}
+                    className="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-900 text-white transition-all cursor-pointer shrink-0"
+                  >
+                    Salvar Client ID
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {googleError && (
+              <p className="text-[11px] text-rose-600 mt-2 font-medium flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{googleError}</span>
+              </p>
+            )}
+          </div>
 
           {/* 1. Tutoria (Base Principal) */}
           <div className={`rounded-2xl border-2 p-5 shadow-sm transition-all bg-gradient-to-b from-blue-50/40 via-white to-white ${

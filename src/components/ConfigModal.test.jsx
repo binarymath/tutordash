@@ -4,9 +4,10 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import ConfigModal from './ConfigModal';
 import * as api from '../services/api';
+import { __setGoogleAuthForTests, clearGoogleAuthSession, setCustomGoogleClientId } from '../services/googleAuth';
 
 // ── Dados de teste ────────────────────────────────────────────────────────────
 
@@ -370,5 +371,30 @@ describe('ConfigModal — planilha unificada', () => {
 
     inspectSpy.mockRestore();
     isUnifiedSpy.mockRestore();
+  });
+
+  it('exibe controle de conexão Google OAuth para planilhas privadas e reflete estado conectado', () => {
+    setCustomGoogleClientId('');
+    clearGoogleAuthSession();
+
+    const { rerender } = render(<ConfigModal {...defaultProps} />);
+    expect(screen.getByText(/acesso a planilhas privadas \(google\)/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /configurar google oauth/i })).toBeInTheDocument();
+
+    act(() => {
+      __setGoogleAuthForTests({
+        accessToken: 'token-abc',
+        email: 'gestor@escola.sp.gov.br',
+        expiresAt: Date.now() + 3600_000,
+      });
+    });
+
+    rerender(<ConfigModal {...defaultProps} />);
+    expect(screen.getByText(/gestor@escola\.sp\.gov\.br/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /desconectar/i })).toBeInTheDocument();
+
+    act(() => {
+      clearGoogleAuthSession();
+    });
   });
 });

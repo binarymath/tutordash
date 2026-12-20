@@ -52,13 +52,32 @@ function localProxyPlugin() {
             },
           });
 
+          if (upstream.status === 302 || upstream.status === 401 || upstream.status === 403) {
+            res.writeHead(403, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({
+              error: 'Planilha privada. Conecte sua conta Google no TutorDash para acessá-la sem torná-la pública.',
+              code: 'PRIVATE_SHEET',
+            }));
+            return;
+          }
+
           if (!upstream.ok) {
             res.writeHead(upstream.status, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ error: `O servidor de destino respondeu com ${upstream.status}` }));
             return;
           }
 
-          const contentType = upstream.headers.get('content-type');
+          const contentType = upstream.headers.get('content-type') || '';
+          const finalUrl = upstream.url || '';
+          if (finalUrl.includes('accounts.google.com') || contentType.toLowerCase().includes('text/html')) {
+            res.writeHead(403, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({
+              error: 'Planilha privada. Conecte sua conta Google no TutorDash para acessá-la sem torná-la pública.',
+              code: 'PRIVATE_SHEET',
+            }));
+            return;
+          }
+
           if (contentType) res.setHeader('Content-Type', contentType);
           res.setHeader('Cache-Control', 'no-store');
 
