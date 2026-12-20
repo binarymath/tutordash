@@ -1,5 +1,5 @@
 import { normalizeName, formatBimestre, formatTurma, formatDisciplina, expandSiglaDisciplina, toScale10 } from '../utils/helpers';
-import { getValidGoogleAccessToken, getGoogleAuthState, clearGoogleAuthSession, markGoogleConsentRequired } from './googleAuth';
+import { getValidGoogleAccessToken, getGoogleAuthState, clearGoogleAuthSession, markGoogleConsentRequired, setGoogleScopeMode } from './googleAuth';
 
 
 let xlsxModulePromise = null;
@@ -14,7 +14,7 @@ export const getXLSX = async () => {
 const createPrivateSheetError = (message) => {
   const err = new Error(
     message ||
-      'Esta planilha é privada. Conecte sua conta Google nas Configurações para carregar os dados sem torná-la pública.'
+      'Esta planilha é privada. Entre com sua conta Google para acessá-la com segurança, sem precisar torná-la pública.'
   );
   err.code = 'PRIVATE_SHEET';
   return err;
@@ -67,6 +67,25 @@ const parseDriveApiError = async (res) => {
   }
 
   if (
+    lowerReason.includes('appnotauthorizedtofile') ||
+    lowerMsg.includes('user has not granted the app') ||
+    lowerMsg.includes('app is not authorized')
+  ) {
+    const authState = getGoogleAuthState();
+    if (authState.canUsePicker) {
+      return createPrivateSheetError(
+        `Esta planilha ainda não foi autorizada para o TutorDash${emailHint}. Abra as Configurações e clique em "Selecionar do Drive" para liberar somente este arquivo.`
+      );
+    }
+    setGoogleScopeMode('drive.readonly');
+    markGoogleConsentRequired();
+    clearGoogleAuthSession();
+    return createPrivateSheetError(
+      'Precisamos atualizar a permissão de leitura do Google Drive para abrir planilhas pelo link. Clique em "Entrar com Google" abaixo para continuar.'
+    );
+  }
+
+  if (
     lowerReason.includes('insufficientpermissions') ||
     lowerReason.includes('insufficient_scope') ||
     lowerMsg.includes('insufficient authentication scopes') ||
@@ -75,25 +94,24 @@ const parseDriveApiError = async (res) => {
     markGoogleConsentRequired();
     clearGoogleAuthSession();
     return createPrivateSheetError(
-      'Permissão de leitura do Google Drive não foi marcada no login. Clique em "Conectar com Google" novamente e marque a caixa de acesso ao Google Drive.'
+      'A permissão de leitura do Google Drive não foi marcada no login. Clique em "Entrar com Google" novamente e marque a caixa de acesso ao Google Drive.'
     );
   }
 
   if (res.status === 404 || lowerReason.includes('notfound')) {
     const authState = getGoogleAuthState();
-    if (authState.isMinimalScope) {
+    if (authState.isMinimalScope && authState.canUsePicker) {
       return createPrivateSheetError(
-        `No modo de acesso mínimo LGPD (drive.file), esta planilha ainda não foi autorizada para o TutorDash${emailHint}. Abra as Configurações e clique em "Selecionar do Drive" para autorizar somente este arquivo.`
+        `Esta planilha ainda não foi autorizada no seletor do Google Drive${emailHint}. Abra as Configurações e clique em "Selecionar do Drive" para autorizar somente este arquivo.`
       );
     }
     return createPrivateSheetError(
-      `Planilha não encontrada para a conta conectada${emailHint}. Verifique se esta conta Google tem acesso ao arquivo ou conecte a conta correta.`
+      `Não encontramos esta planilha na conta conectada${emailHint}. Verifique se o arquivo foi compartilhado com esse e-mail ou conecte outra conta Google.`
     );
   }
 
-  const detail = reason || rawMessage ? ` [${reason || rawMessage.slice(0, 120)}]` : '';
   return createPrivateSheetError(
-    `Sua conta Google conectada${emailHint} não teve permissão para ler esta planilha.${detail}`
+    `A conta conectada${emailHint} não tem permissão para abrir esta planilha. Verifique se ela foi compartilhada com esse e-mail ou entre com outra conta Google.`
   );
 };
 

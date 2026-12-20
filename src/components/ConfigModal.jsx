@@ -447,14 +447,22 @@ const ConfigModal = ({
                   <span className="font-bold text-slate-700">Escopo de acesso:</span>
                   <button
                     type="button"
+                    disabled={!googleAuth.hasApiKey}
                     onClick={() => setGoogleScopeMode('drive.file')}
-                    className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer ${
-                      googleAuth.scopeMode === 'drive.file'
-                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                        : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-100'
+                    title={
+                      googleAuth.hasApiKey
+                        ? 'Acesso mínimo LGPD: autoriza apenas planilhas escolhidas via Google Picker'
+                        : 'Configure uma Google Picker API Key abaixo para ativar o modo mínimo (drive.file)'
+                    }
+                    className={`px-2.5 py-1 rounded-lg font-bold transition-colors ${
+                      !googleAuth.hasApiKey
+                        ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+                        : googleAuth.scopeMode === 'drive.file'
+                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 cursor-pointer'
+                          : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-100 cursor-pointer'
                     }`}
                   >
-                    Mínimo LGPD (drive.file + Picker)
+                    Mínimo LGPD (drive.file + Picker){!googleAuth.hasApiKey ? ' • requer API Key' : ''}
                   </button>
                   <button
                     type="button"
