@@ -14,6 +14,7 @@ const CUSTOM_CLIENT_ID_KEY = 'tutordash_google_client_id';
 const SESSION_AUTH_KEY = 'tutordash_google_session';
 
 let gisLoadPromise = null;
+let needsConsentPrompt = false;
 
 const readStoredSession = () => {
   try {
@@ -240,6 +241,18 @@ const requestTokenFromGoogle = (google, clientId, prompt) => {
           return;
         }
 
+        const grantedScope = String(response.scope || '');
+        if (grantedScope && !grantedScope.includes('drive.readonly') && !grantedScope.includes('auth/drive')) {
+          needsConsentPrompt = true;
+          reject(
+            new Error(
+              'Permissão de leitura do Google Drive não foi marcada na tela do Google. Clique em "Conectar com Google" novamente e marque a caixa de acesso ao Google Drive.'
+            )
+          );
+          return;
+        }
+
+        needsConsentPrompt = false;
         const expiresInSec = Number(response.expires_in) || 3600;
         const email = await fetchGoogleUserEmail(response.access_token);
 
@@ -269,7 +282,12 @@ const requestTokenFromGoogle = (google, clientId, prompt) => {
   });
 };
 
-export const signInWithGoogle = ({ prompt = 'select_account' } = {}) => {
+export const markGoogleConsentRequired = () => {
+  needsConsentPrompt = true;
+};
+
+export const signInWithGoogle = ({ prompt } = {}) => {
+  const effectivePrompt = prompt ?? (needsConsentPrompt ? 'consent select_account' : 'select_account');
   const clientId = getGoogleClientId();
   if (!clientId) {
     return Promise.reject(
@@ -281,11 +299,11 @@ export const signInWithGoogle = ({ prompt = 'select_account' } = {}) => {
 
   // Mantém a abertura do pop-up síncrona dentro do clique do usuário quando o SDK já está carregado
   if (typeof window !== 'undefined' && window.google?.accounts?.oauth2) {
-    return requestTokenFromGoogle(window.google, clientId, prompt);
+    return requestTokenFromGoogle(window.google, clientId, effectivePrompt);
   }
 
   return loadGoogleIdentityScript().then((google) =>
-    requestTokenFromGoogle(google, clientId, prompt)
+    requestTokenFromGoogle(google, clientId, effectivePrompt)
   );
 };
 
