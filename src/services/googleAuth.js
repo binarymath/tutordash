@@ -150,9 +150,13 @@ export const getGoogleAppId = () => {
 };
 
 export const getGoogleScopeMode = () => {
+  const hasApiKey = Boolean(getGoogleApiKey());
   const saved = readPrefValue(SCOPE_MODE_KEY);
-  if (saved === 'drive.readonly' || saved === 'drive.file') return saved;
-  return 'drive.file';
+  if (saved === 'drive.readonly') return 'drive.readonly';
+  if (saved === 'drive.file' && hasApiKey) return 'drive.file';
+  // Padrão LGPD (Princípio da Necessidade): usa drive.file automaticamente quando a Picker API Key
+  // está configurada; sem Picker API Key, usa drive.readonly para evitar erro appNotAuthorizedToFile.
+  return hasApiKey ? 'drive.file' : 'drive.readonly';
 };
 
 export const setGoogleScopeMode = (mode) => {
