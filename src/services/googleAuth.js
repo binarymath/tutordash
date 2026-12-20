@@ -218,7 +218,7 @@ export const getGoogleAuthState = () => {
 };
 
 export const subscribeGoogleAuth = (listener) => {
-  if (typeof listener !== 'function') return () => {};
+  if (typeof listener !== 'function') return () => { };
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
@@ -364,7 +364,7 @@ const loadGooglePickerScript = () => {
 
 export const preloadGoogleIdentityScript = () => {
   if (!getGoogleClientId()) return;
-  loadGoogleIdentityScript().catch(() => {});
+  loadGoogleIdentityScript().catch(() => { });
 };
 
 const fetchGoogleUserEmail = async (accessToken) => {
@@ -551,7 +551,7 @@ export const signOutGoogle = () => {
 
   try {
     if (token && typeof window !== 'undefined' && window.google?.accounts?.oauth2?.revoke) {
-      window.google.accounts.oauth2.revoke(token, () => {});
+      window.google.accounts.oauth2.revoke(token, () => { });
     }
   } catch {
     // revogação best-effort

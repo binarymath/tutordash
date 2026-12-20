@@ -393,11 +393,6 @@ const ConfigModal = ({
                     <span className="text-xs font-black text-slate-800 uppercase tracking-wider">
                       Acesso a Planilhas Privadas (Google)
                     </span>
-                    {googleAuth.isConnected && (
-                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-full">
-                        Conectado {googleAuth.isMinimalScope ? '• Mínimo LGPD (drive.file)' : '• Leitura ampla'}
-                      </span>
-                    )}
                   </div>
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     {googleAuth.isConnected
@@ -592,11 +587,6 @@ const ConfigModal = ({
                 {valStudents.status === 'valid' && (
                   <span className="text-[10px] font-black text-blue-700 bg-blue-100/90 border border-blue-300 px-2 py-0.5 rounded-full uppercase tracking-wider flex items-center gap-1 animate-in fade-in">
                     <CheckCircle2 className="w-3 h-3 text-blue-600" /> OK
-                  </span>
-                )}
-                {isUnifiedSheet && (
-                  <span className="text-[10px] font-black text-emerald-700 bg-emerald-100/90 border border-emerald-300 px-2 py-0.5 rounded-full uppercase tracking-wider animate-in fade-in">
-                    Unificada
                   </span>
                 )}
                 <span className="text-[10px] font-black text-blue-700 bg-blue-100/80 border border-blue-200 px-2.5 py-0.5 rounded-full uppercase tracking-wider">

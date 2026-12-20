@@ -13,7 +13,7 @@ import { sanitizeExternalUrl, formatStudentDisplayName } from '../utils/helpers'
 const Header = ({
   selectedStudent, studentProfile, prevStudent, nextStudent,
   setSelectedStudent, isSyncing, onRefresh, config,
-  activeProfile, profiles, onChangeProfile, onRenameProfile, onCreateProfile,
+  activeProfile, profiles, onChangeProfile, onCreateProfile,
   onOpenSettings, onOpenLinksModal, showStickyName,
   hasLgpdConsent = true,
   showActions = true,
@@ -22,7 +22,6 @@ const Header = ({
   sharedComputerMode = false,
   onEndSharedSession,
 }) => {
-  const [renamingProfile, setRenamingProfile] = useState(null);
   const [isCreatingProfile, setIsCreatingProfile] = useState(false);
 
   const profileKeys = Object.keys(profiles || {});
@@ -55,26 +54,32 @@ const Header = ({
                     <div key={nome} className="flex items-center group relative">
                       <button
                         key={nome}
-                        onClick={() => onChangeProfile && onChangeProfile(nome)}
+                        onClick={() => {
+                          if (isActive) {
+                            if (onOpenSettings) onOpenSettings();
+                          } else if (onChangeProfile) {
+                            onChangeProfile(nome);
+                          }
+                        }}
                         className={`px-3 py-1 rounded-xl text-xs font-bold transition-all duration-150 cursor-pointer ${
                           isActive
                             ? 'bg-white text-blue-700 shadow-sm border border-slate-200/90 font-black'
                             : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                         }`}
-                        title={`Alternar para o período ${nome}`}
+                        title={isActive ? `Abrir configurações do período "${nome}"` : `Alternar para o período ${nome}`}
                       >
                         {nome}
                       </button>
-                      {isActive && onRenameProfile && (
+                      {isActive && onOpenSettings && (
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setRenamingProfile(nome);
+                            onOpenSettings();
                           }}
                           className="p-1 -ml-1 text-slate-400 hover:text-blue-600 hover:bg-white/80 rounded-lg transition-all cursor-pointer"
-                          title={`Renomear "${nome}" (Ex: Ensino Médio)`}
-                          aria-label={`Renomear ${nome}`}
+                          title={`Configurar "${nome}"`}
+                          aria-label={`Editar configurações de ${nome}`}
                         >
                           <Pencil className="w-3 h-3" />
                         </button>
@@ -225,27 +230,6 @@ const Header = ({
         </div>
       </div>
     </div>
-
-    {/* Modal Discreto para Renomear Período */}
-    <PromptModal
-      isOpen={Boolean(renamingProfile)}
-      title="Renomear Período"
-      label="Nome do Período"
-      initialValue={renamingProfile || ''}
-      placeholder="Ex: Ensino Médio"
-      validator={(val) => {
-        if (profiles && profiles[val] && val !== renamingProfile) {
-          return `Já existe um período com o nome "${val}".`;
-        }
-        return null;
-      }}
-      onConfirm={(novoNome) => {
-        if (onRenameProfile && renamingProfile) {
-          onRenameProfile(renamingProfile, novoNome);
-        }
-      }}
-      onClose={() => setRenamingProfile(null)}
-    />
 
     {/* Modal para Criar Novo Período */}
     <PromptModal
