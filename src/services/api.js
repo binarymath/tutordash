@@ -1,5 +1,5 @@
 import { normalizeName, formatBimestre, formatTurma, formatDisciplina, expandSiglaDisciplina, toScale10 } from '../utils/helpers';
-import { getValidGoogleAccessToken, clearGoogleAuthSession } from './googleAuth';
+import { getValidGoogleAccessToken, getGoogleAuthState, clearGoogleAuthSession, markGoogleConsentRequired } from './googleAuth';
 
 
 let xlsxModulePromise = null;
@@ -39,6 +39,58 @@ const isHtmlText = (text) => {
   return head.startsWith('<!doctype html') || head.startsWith('<html') || head.includes('accounts.google.com');
 };
 
+const parseDriveApiError = async (res) => {
+  let rawMessage = '';
+  let reason = '';
+  try {
+    const json = await res.json();
+    rawMessage = String(json?.error?.message || '');
+    reason = String(json?.error?.errors?.[0]?.reason || json?.error?.status || '');
+  } catch {
+    // corpo não-JSON
+  }
+
+  const lowerMsg = rawMessage.toLowerCase();
+  const lowerReason = reason.toLowerCase();
+  const connectedEmail = getGoogleAuthState().email;
+  const emailHint = connectedEmail ? ` (${connectedEmail})` : '';
+
+  if (
+    lowerReason.includes('accessnotconfigured') ||
+    lowerReason.includes('servicedisabled') ||
+    lowerMsg.includes('has not been used in project') ||
+    lowerMsg.includes('is disabled')
+  ) {
+    return createPrivateSheetError(
+      'A Google Drive API não está ativada no projeto do Google Cloud do seu Client ID. Ative a Google Drive API no Google Cloud Console e tente novamente.'
+    );
+  }
+
+  if (
+    lowerReason.includes('insufficientpermissions') ||
+    lowerReason.includes('insufficient_scope') ||
+    lowerMsg.includes('insufficient authentication scopes') ||
+    lowerMsg.includes('insufficient permission')
+  ) {
+    markGoogleConsentRequired();
+    clearGoogleAuthSession();
+    return createPrivateSheetError(
+      'Permissão de leitura do Google Drive não foi marcada no login. Clique em "Conectar com Google" novamente e marque a caixa de acesso ao Google Drive.'
+    );
+  }
+
+  if (res.status === 404 || lowerReason.includes('notfound')) {
+    return createPrivateSheetError(
+      `Planilha não encontrada para a conta conectada${emailHint}. Verifique se esta conta Google tem acesso ao arquivo ou conecte a conta correta.`
+    );
+  }
+
+  const detail = reason || rawMessage ? ` [${reason || rawMessage.slice(0, 120)}]` : '';
+  return createPrivateSheetError(
+    `Sua conta Google conectada${emailHint} não teve permissão para ler esta planilha.${detail}`
+  );
+};
+
 // ─────────────────────────────────────────────────────────────────────────────────────
 // Baixa uma planilha como ArrayBuffer (XLSX):
 // - Se o usuário estiver conectado via Google OAuth 2.0 e a URL for do Google Drive/Sheets,
@@ -76,9 +128,7 @@ const fetchSpreadsheetBuffer = async (url, contextLabel = 'planilha') => {
     }
 
     if (res.status === 403 || res.status === 404) {
-      throw createPrivateSheetError(
-        'Sua conta Google conectada não tem permissão para acessar esta planilha (ou o link está incorreto).'
-      );
+      throw await parseDriveApiError(res);
     }
 
     if (!res.ok) {
@@ -147,9 +197,7 @@ const fetchAndParseCSV = async (url) => {
         );
       }
       if (res.status === 403 || res.status === 404) {
-        throw createPrivateSheetError(
-          'Sua conta Google conectada não tem permissão para acessar esta planilha (ou o link está incorreto).'
-        );
+        throw await parseDriveApiError(res);
       }
       if (!res.ok) {
         throw new Error(`Google Drive respondeu ${res.status} ao carregar CSV.`);
