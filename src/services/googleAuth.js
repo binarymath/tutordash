@@ -472,9 +472,13 @@ export const signInWithGoogle = ({ prompt, scopeMode } = {}) => {
   );
 };
 
-// Abre o seletor oficial do Google Drive (Google Picker) para autorizar
-// exclusivamente a planilha escolhida pelo usuário (escopo mínimo drive.file — LGPD).
-export const openGoogleDrivePicker = async ({ title = 'Selecionar planilha do Google Drive' } = {}) => {
+// Abre o seletor oficial do Google Drive (Google Picker) diretamente em
+// "Compartilhados comigo", exibindo pastas e planilhas com busca facilitada
+// para autorizar exclusivamente o arquivo escolhido (escopo mínimo drive.file — LGPD).
+export const openGoogleDrivePicker = async ({
+  title = 'Selecionar planilha do Google Drive',
+  query = '',
+} = {}) => {
   const clientId = getGoogleClientId();
   const apiKey = getGoogleApiKey();
   const appId = getGoogleAppId();
@@ -496,31 +500,89 @@ export const openGoogleDrivePicker = async ({ title = 'Selecionar planilha do Go
   }
 
   const pickerApi = await loadGooglePickerScript();
+  const cleanQuery = String(query || '').trim();
 
   return new Promise((resolve, reject) => {
     try {
-      const sheetsView = new pickerApi.DocsView(pickerApi.ViewId.SPREADSHEETS)
-        .setIncludeFolders(true)
-        .setSelectFolderEnabled(false)
-        .setMimeTypes([
-          'application/vnd.google-apps.spreadsheet',
-          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          'text/csv',
-        ].join(','));
+      // Inclui pastas + planilhas para permitir buscar e navegar por pastas compartilhadas da escola
+      const folderAndSheetMimeTypes = [
+        'application/vnd.google-apps.folder',
+        'application/vnd.google-apps.spreadsheet',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'text/csv',
+      ].join(',');
 
-      const picker = new pickerApi.PickerBuilder()
+      const buildDocsView = ({ ownedByMe = null, enableDrives = false, label = '' } = {}) => {
+        const viewId = pickerApi.ViewId?.DOCS || pickerApi.ViewId?.SPREADSHEETS;
+        const view = new pickerApi.DocsView(viewId)
+          .setIncludeFolders(true)
+          .setSelectFolderEnabled(false)
+          .setMimeTypes(folderAndSheetMimeTypes);
+
+        if (ownedByMe !== null && typeof view.setOwnedByMe === 'function') {
+          view.setOwnedByMe(ownedByMe);
+        }
+        // Regra da API Google Picker: nunca combinar setOwnedByMe(true) com setEnableDrives(true)
+        if (enableDrives && ownedByMe !== true && typeof view.setEnableDrives === 'function') {
+          view.setEnableDrives(true);
+        }
+        if (pickerApi.DocsViewMode?.LIST && typeof view.setMode === 'function') {
+          view.setMode(pickerApi.DocsViewMode.LIST);
+        }
+        if (label && typeof view.setLabel === 'function') {
+          view.setLabel(label);
+        }
+        if (cleanQuery && typeof view.setQuery === 'function') {
+          view.setQuery(cleanQuery);
+        }
+        return view;
+      };
+
+      // Aba 1 (padrão ao abrir): Compartilhados comigo (pastas e planilhas enviadas pela escola)
+      const sharedWithMeView = buildDocsView({
+        ownedByMe: false,
+        enableDrives: true,
+        label: 'Compartilhados comigo',
+      });
+      // Aba 2: Busca ampla em todo o Drive (compartilhados, Drives de equipe e próprios)
+      const allDriveView = buildDocsView({
+        ownedByMe: null,
+        enableDrives: true,
+        label: 'Todo o Drive',
+      });
+      // Aba 3: Meu Drive (sem enableDrives para não retornar lista vazia)
+      const myDriveView = buildDocsView({
+        ownedByMe: true,
+        enableDrives: false,
+        label: 'Meu Drive',
+      });
+
+      const builder = new pickerApi.PickerBuilder()
         .setTitle(title)
         .setLocale('pt-BR')
         .setOAuthToken(accessToken)
         .setDeveloperKey(apiKey)
         .setAppId(appId)
-        .addView(sheetsView)
+        .addView(sharedWithMeView)
+        .addView(allDriveView)
+        .addView(myDriveView);
+
+      if (pickerApi.Feature?.SUPPORT_DRIVES && typeof builder.enableFeature === 'function') {
+        builder.enableFeature(pickerApi.Feature.SUPPORT_DRIVES);
+      }
+
+      const picker = builder
         .setCallback((data) => {
           const action = data?.[pickerApi.Response.ACTION];
           if (action === pickerApi.Action.PICKED) {
             const doc = data?.[pickerApi.Response.DOCUMENTS]?.[0];
             if (!doc) {
               resolve(null);
+              return;
+            }
+            const mimeType = doc[pickerApi.Document.MIME_TYPE] || '';
+            if (mimeType === 'application/vnd.google-apps.folder') {
+              reject(new Error('Selecione a planilha dentro da pasta (não a pasta em si).'));
               return;
             }
             const fileId = doc[pickerApi.Document.ID];
