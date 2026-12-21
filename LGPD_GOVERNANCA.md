@@ -49,7 +49,7 @@ Os formulários de anotações de tutoria são campos de texto livre que **não 
 ## 5. Computadores Compartilhados, Reuniões e Exportações
 
 ### Em computadores da sala dos professores ou laboratórios
-* Marque a opção **"Estou em computador compartilhado"** no banner inicial ou ative o **Modo Computador Compartilhado** em Configurações.
+* Ative o **Modo Computador Compartilhado** em **Configurações**.
   * Nenhum link é gravado em `localStorage` (apenas `sessionStorage`).
   * A sessão é encerrada automaticamente após **15 minutos de inatividade**.
 * Ao terminar, clique em **Encerrar Sessão** no topo da tela (ou em *Configurações → Limpar dados locais*), o que revoga o token Google OAuth e limpa todos os dados locais.
