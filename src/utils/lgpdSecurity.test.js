@@ -19,6 +19,7 @@ import {
   setCustomGoogleApiKey,
   __setGoogleAuthForTests,
   clearAllGoogleAuthData,
+  openGoogleDrivePicker,
 } from '../services/googleAuth';
 import proxyHandler from '../../api/proxy';
 
@@ -120,6 +121,101 @@ describe('LGPD & Segurança — Consentimento, Modo Compartilhado e Limpeza Tota
     expect(localStorage.getItem(STORAGE_KEYS.GOOGLE_API_KEY)).toBeNull();
     expect(sessionStorage.getItem(STORAGE_KEYS.GOOGLE_CLIENT_ID)).toBe('999999-shared.apps.googleusercontent.com');
     expect(sessionStorage.getItem(STORAGE_KEYS.GOOGLE_API_KEY)).toBe('AIzaSharedOnly');
+  });
+
+  it('abre Google Picker direto em Compartilhados comigo com pastas, busca pré-preenchida e sem enableDrives em Meu Drive', async () => {
+    setCustomGoogleClientId('1234567890-abc.apps.googleusercontent.com');
+    setCustomGoogleApiKey('AIzaPickerKey');
+    __setGoogleAuthForTests({ accessToken: 'tok-picker', email: 'prof@escola.sp.gov.br' });
+
+    const createdViews = [];
+    let registeredCallback = null;
+    const enabledFeatures = [];
+
+    class FakeDocsView {
+      constructor(viewId) {
+        this.viewId = viewId;
+        this.ownedByMe = null;
+        this.enableDrives = false;
+        this.includeFolders = false;
+        this.selectFolderEnabled = true;
+        this.mimeTypes = '';
+        this.label = '';
+        this.query = '';
+        createdViews.push(this);
+      }
+      setIncludeFolders(v) { this.includeFolders = v; return this; }
+      setSelectFolderEnabled(v) { this.selectFolderEnabled = v; return this; }
+      setMimeTypes(v) { this.mimeTypes = v; return this; }
+      setOwnedByMe(v) { this.ownedByMe = v; return this; }
+      setEnableDrives(v) { this.enableDrives = v; return this; }
+      setMode() { return this; }
+      setLabel(v) { this.label = v; return this; }
+      setQuery(v) { this.query = v; return this; }
+    }
+
+    class FakePickerBuilder {
+      setTitle() { return this; }
+      setLocale() { return this; }
+      setOAuthToken() { return this; }
+      setDeveloperKey() { return this; }
+      setAppId() { return this; }
+      addView() { return this; }
+      enableFeature(f) { enabledFeatures.push(f); return this; }
+      setCallback(cb) { registeredCallback = cb; return this; }
+      build() {
+        return {
+          setVisible: () => {
+            registeredCallback({
+              action: 'picked',
+              docs: [{
+                id: 'SHEET_ESCOLA_A',
+                name: 'Mapão SED 2026 - E.E. Modelo',
+                mimeType: 'application/vnd.google-apps.spreadsheet',
+              }],
+            });
+          },
+        };
+      }
+    }
+
+    const originalGoogle = window.google;
+    window.google = {
+      picker: {
+        ViewId: { DOCS: 'docs', SPREADSHEETS: 'spreadsheets' },
+        DocsViewMode: { LIST: 'list' },
+        Feature: { SUPPORT_DRIVES: 'support_drives' },
+        Response: { ACTION: 'action', DOCUMENTS: 'docs' },
+        Action: { PICKED: 'picked', CANCEL: 'cancel' },
+        Document: { ID: 'id', NAME: 'name', URL: 'url', MIME_TYPE: 'mimeType' },
+        DocsView: FakeDocsView,
+        PickerBuilder: FakePickerBuilder,
+      },
+    };
+
+    try {
+      const picked = await openGoogleDrivePicker({ title: 'Selecionar Mapão', query: 'E.E. Modelo' });
+      expect(picked.id).toBe('SHEET_ESCOLA_A');
+      expect(picked.name).toBe('Mapão SED 2026 - E.E. Modelo');
+      expect(picked.url).toBe('https://docs.google.com/spreadsheets/d/SHEET_ESCOLA_A/edit');
+
+      // Aba 1: Compartilhados comigo com pastas + planilhas e busca preenchida
+      expect(createdViews[0].label).toBe('Compartilhados comigo');
+      expect(createdViews[0].ownedByMe).toBe(false);
+      expect(createdViews[0].enableDrives).toBe(true);
+      expect(createdViews[0].includeFolders).toBe(true);
+      expect(createdViews[0].mimeTypes).toContain('application/vnd.google-apps.folder');
+      expect(createdViews[0].mimeTypes).toContain('application/vnd.google-apps.spreadsheet');
+      expect(createdViews[0].query).toBe('E.E. Modelo');
+
+      // Aba 3 (Meu Drive): nunca combina ownedByMe=true com enableDrives=true
+      expect(createdViews[2].ownedByMe).toBe(true);
+      expect(createdViews[2].enableDrives).toBe(false);
+      expect(enabledFeatures).toContain('support_drives');
+    } finally {
+      window.google = originalGoogle;
+      clearAllGoogleAuthData();
+    }
   });
 });
 
