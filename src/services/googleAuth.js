@@ -557,6 +557,7 @@ export const openGoogleDrivePicker = async ({
         label: 'Meu Drive',
       });
 
+      const cleanOrigin = `${window.location.protocol}//${window.location.host}`;
       const builder = new pickerApi.PickerBuilder()
         .setTitle(title)
         .setLocale('pt-BR')
@@ -566,6 +567,10 @@ export const openGoogleDrivePicker = async ({
         .addView(sharedWithMeView)
         .addView(allDriveView)
         .addView(myDriveView);
+
+      if (typeof builder.setOrigin === 'function') {
+        builder.setOrigin(cleanOrigin);
+      }
 
       if (pickerApi.Feature?.SUPPORT_DRIVES && typeof builder.enableFeature === 'function') {
         builder.enableFeature(pickerApi.Feature.SUPPORT_DRIVES);

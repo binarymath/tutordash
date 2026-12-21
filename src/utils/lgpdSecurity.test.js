@@ -160,6 +160,7 @@ describe('LGPD & Segurança — Consentimento, Modo Compartilhado e Limpeza Tota
       setOAuthToken() { return this; }
       setDeveloperKey() { return this; }
       setAppId() { return this; }
+      setOrigin() { return this; }
       addView() { return this; }
       enableFeature(f) { enabledFeatures.push(f); return this; }
       setCallback(cb) { registeredCallback = cb; return this; }
