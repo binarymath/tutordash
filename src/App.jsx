@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { AlertCircle, X, ShieldAlert, Lock, Settings, Loader2, BarChart3, ShieldCheck, FileSpreadsheet } from 'lucide-react';
+import { AlertCircle, X, ShieldAlert, Lock, Settings, Loader2, BarChart3, Users, BookOpen } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { normalizeName, parseGrade, formatDisciplina, toScale10, getSerieFromTurma, formatTurma, resolveStudentActiveTurma, isStudentActive, getBimestreNum, formatPeriodLongLabel } from './utils/helpers';
@@ -1364,51 +1364,47 @@ const TutorDashApp = () => {
 
       <main className={`w-full ${selectedTurma ? 'px-2 sm:px-4 lg:px-6 py-4' : 'px-4 sm:px-6 lg:px-8 xl:px-10 2xl:px-12 py-6'}`}>
         {!hasLgpdConsent ? (
-          <section className="max-w-4xl mx-auto pt-6 pb-28 sm:pt-10 space-y-8">
+          <section className="max-w-4xl mx-auto pt-6 pb-24 sm:pt-10 space-y-8">
             <div className="bg-white rounded-3xl border border-slate-200/90 shadow-md p-6 sm:p-10 text-center space-y-4">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200/80">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                Painel Pedagógico • Conformidade LGPD
-              </span>
               <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900">
                 TutorDash
               </h2>
               <p className="text-base sm:text-lg font-semibold text-slate-700 max-w-2xl mx-auto">
-                Painel pedagógico de acompanhamento escolar e análise de desempenho bimestral.
+                Painel pedagógico de acompanhamento escolar
               </p>
               <p className="text-sm text-slate-600 leading-relaxed max-w-2xl mx-auto">
-                O <strong>TutorDash</strong> ajuda educadores, professores tutores e gestores escolares a consolidar notas do Mapão SED, Prova Paulista, Itinerário Digital, frequência e anotações de tutoria diretamente a partir de planilhas do Google Sheets — com processamento local no seu navegador e sem armazenar dados de estudantes em banco de dados próprio.
+                O TutorDash ajuda educadores, professores tutores e gestores escolares a consolidarem o desenvolvimento de suas turmas
               </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-2">
                 <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center">
-                  <BarChart3 className="w-5 h-5" />
+                  <Users className="w-5 h-5" />
                 </div>
-                <h3 className="text-sm font-black text-slate-900">Visão 360º do Estudante</h3>
+                <h3 className="text-sm font-black text-slate-900">Acompanhamento de Turmas</h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Acompanhe médias bimestrais, gráficos comparativos por disciplina, frequência, alertas de foco de atenção e histórico de tutoria em um só lugar.
+                  Visualize o panorama das turmas ao longo do ano letivo e identifique prioridades pedagógicas com clareza.
                 </p>
               </div>
 
               <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-2">
                 <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center">
-                  <FileSpreadsheet className="w-5 h-5" />
+                  <BookOpen className="w-5 h-5" />
                 </div>
-                <h3 className="text-sm font-black text-slate-900">Integração Privada Google Drive</h3>
+                <h3 className="text-sm font-black text-slate-900">Apoio à Tutoria</h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Conecte sua conta Google via OAuth 2.0 em modo somente leitura para carregar planilhas restritas da escola sem precisar torná-las públicas.
+                  Centralize o acompanhamento dos estudantes para apoiar reuniões de orientação, conselhos e planos de ação.
                 </p>
               </div>
 
               <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-2">
                 <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center">
-                  <ShieldCheck className="w-5 h-5" />
+                  <BarChart3 className="w-5 h-5" />
                 </div>
-                <h3 className="text-sm font-black text-slate-900">Privacidade e LGPD</h3>
+                <h3 className="text-sm font-black text-slate-900">Relatórios e Análises</h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Processamento em memória no navegador, Modo Privacidade para projeções em reuniões e Modo Computador Compartilhado com encerramento automático.
+                  Transforme registros escolares em painéis visuais intuitivos e relatórios práticos para a equipe docente.
                 </p>
               </div>
             </div>
