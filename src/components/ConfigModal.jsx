@@ -2,7 +2,7 @@
 // components/ConfigModal.jsx — Centro de Controle 360° do Sistema
 // ─────────────────────────────────────────────────────────────
 import React, { useState, useEffect } from 'react';
-import { X, Settings, BookMarked, Loader2, Plus, CheckCircle2, AlertCircle, ShieldCheck, Trash2, Pencil, Lock, LogOut, FolderOpen, MonitorOff } from 'lucide-react';
+import { X, Settings, BookMarked, Loader2, Plus, CheckCircle2, AlertCircle, ShieldCheck, Trash2, Pencil, Lock, LogOut, FolderOpen, MonitorOff, Search } from 'lucide-react';
 import PrivacyPolicyModal from './PrivacyPolicyModal';
 import PromptModal from './PromptModal';
 import { isUnifiedStudentsUrl, inspectStudentsSpreadsheetFormat } from '../services/api';
@@ -127,6 +127,7 @@ const ConfigModal = ({
   const [googleAuth, setGoogleAuth] = useState(() => getGoogleAuthState());
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
   const [pickingField, setPickingField] = useState(null);
+  const [driveSearchQuery, setDriveSearchQuery] = useState('');
   const [googleError, setGoogleError] = useState('');
   const [showClientIdSetup, setShowClientIdSetup] = useState(false);
   const [clientIdInput, setClientIdInput] = useState(() => getGoogleAuthState().clientId || '');
@@ -164,19 +165,91 @@ const ConfigModal = ({
     }
   };
 
+  const updateSheetUrl = (fieldKey, nextValue) => {
+    setLocalConfig((prev) => {
+      const next = { ...prev, [fieldKey]: nextValue };
+      if (prev.sheetLabels?.[fieldKey]) {
+        const updatedLabels = { ...prev.sheetLabels };
+        delete updatedLabels[fieldKey];
+        next.sheetLabels = updatedLabels;
+      }
+      return next;
+    });
+  };
+
   const handlePickFromDrive = async (fieldKey, label) => {
     setGoogleError('');
     setPickingField(fieldKey);
     try {
-      const picked = await openGoogleDrivePicker({ title: `Selecionar ${label}` });
+      const currentVal = String(localConfig[fieldKey] || '').trim();
+      const fieldLooksLikeSearchName =
+        currentVal &&
+        !currentVal.includes('http://') &&
+        !currentVal.includes('https://') &&
+        !currentVal.includes('docs.google.com') &&
+        !currentVal.includes('drive.google.com');
+      const effectiveQuery = driveSearchQuery.trim() || (fieldLooksLikeSearchName ? currentVal : '');
+
+      const picked = await openGoogleDrivePicker({
+        title: `Selecionar ${label} (Compartilhados comigo)`,
+        query: effectiveQuery,
+      });
       if (picked?.url) {
-        setLocalConfig((prev) => ({ ...prev, [fieldKey]: picked.url }));
+        setLocalConfig((prev) => ({
+          ...prev,
+          [fieldKey]: picked.url,
+          ...(picked.name
+            ? { sheetLabels: { ...(prev.sheetLabels || {}), [fieldKey]: picked.name } }
+            : {}),
+        }));
       }
     } catch (err) {
       setGoogleError(err?.message || 'Não foi possível selecionar a planilha no Google Drive.');
     } finally {
       setPickingField(null);
     }
+  };
+
+  const renderDrivePickerButton = (fieldKey, label) => {
+    if (!googleAuth.canUsePicker) return null;
+    const isPicking = pickingField === fieldKey;
+    return (
+      <button
+        type="button"
+        onClick={() => handlePickFromDrive(fieldKey, label)}
+        disabled={isPicking}
+        className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/90 hover:border-emerald-300 shadow-2xs transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap"
+        title={`Abrir Google Drive para escolher ${label} desta escola`}
+      >
+        {isPicking ? <Loader2 className="w-4 h-4 animate-spin text-emerald-700" /> : <FolderOpen className="w-4 h-4 text-emerald-700" />}
+        <span>{isPicking ? 'Abrindo Drive...' : 'Selecionar do Drive'}</span>
+      </button>
+    );
+  };
+
+  const renderSheetFileHint = (fieldKey, validationStatus) => {
+    const fileName = localConfig.sheetLabels?.[fieldKey];
+    if (fileName) {
+      return (
+        <p className="text-[11px] text-emerald-700 mt-1.5 font-semibold flex items-center gap-1.5 animate-in fade-in">
+          <FolderOpen className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
+          <span className="truncate">Planilha vinculada: {fileName}</span>
+        </p>
+      );
+    }
+    if (
+      validationStatus === 'valid' &&
+      googleAuth.canUsePicker &&
+      googleAuth.isMinimalScope &&
+      String(localConfig[fieldKey] || '').includes('docs.google.com/spreadsheets')
+    ) {
+      return (
+        <p className="text-[11px] text-amber-700 mt-1.5 font-medium">
+          Link colado manualmente: se a planilha for privada, clique em <strong>Selecionar do Drive</strong> ao lado (aba <em>Compartilhados</em> ou <em>Recentes</em>) para liberar o acesso.
+        </p>
+      );
+    }
+    return null;
   };
 
   // Quando o profile selecionado via props muda, atualiza o localConfig imediatamente
@@ -520,6 +593,38 @@ const ConfigModal = ({
               </div>
             )}
 
+            {googleAuth.canUsePicker && (
+              <div className="mt-3 pt-3 border-t border-emerald-200/70 space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+                  <Search className="w-3.5 h-3.5 text-emerald-700" />
+                  Busca rápida em &quot;Compartilhados comigo&quot; (pasta ou arquivo da escola)
+                </label>
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={driveSearchQuery}
+                    onChange={(e) => setDriveSearchQuery(e.target.value)}
+                    placeholder="Digite o nome da pasta ou planilha compartilhada (ex: E.E. Modelo, Mapão 2026)..."
+                    className="w-full bg-white border border-emerald-200 rounded-xl py-2 pl-9 pr-9 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 font-medium"
+                  />
+                  {driveSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setDriveSearchQuery('')}
+                      aria-label="Limpar busca do Drive"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                <p className="text-[10.5px] text-slate-500">
+                  Ao clicar em <strong>Selecionar do Drive</strong> em qualquer campo abaixo, o seletor abrirá direto em <em>Compartilhados comigo</em> já pesquisando esse nome (você também pode buscar direto dentro da janela do Google).
+                </p>
+              </div>
+            )}
+
             {googleError && (
               <p className="text-[11px] text-rose-600 mt-2 font-medium flex items-center gap-1.5">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
@@ -592,44 +697,37 @@ const ConfigModal = ({
                 <span className="text-[10px] font-black text-blue-700 bg-blue-100/80 border border-blue-200 px-2.5 py-0.5 rounded-full uppercase tracking-wider">
                   Obrigatória
                 </span>
-                {googleAuth.canUsePicker && (
-                  <button
-                    type="button"
-                    onClick={() => handlePickFromDrive('studentsUrl', 'Planilha de Tutoria')}
-                    disabled={pickingField === 'studentsUrl'}
-                    className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
-                  >
-                    <FolderOpen className="w-3 h-3" />
-                    {pickingField === 'studentsUrl' ? 'Abrindo...' : 'Selecionar do Drive'}
-                  </button>
-                )}
               </div>
             </div>
-            <div className="relative">
-              <input
-                type="text"
-                className={`w-full bg-white border rounded-xl py-3 pl-4 pr-11 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all shadow-sm font-medium ${
-                  valStudents.status === 'valid'
-                    ? 'border-blue-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
-                    : valStudents.status === 'invalid'
-                    ? 'border-rose-300 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10'
-                    : 'border-blue-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
-                }`}
-                value={localConfig.studentsUrl || ''}
-                onChange={e => setLocalConfig({ ...localConfig, studentsUrl: e.target.value })}
-                placeholder="Link (Qualquer Ficheiro Sheets)..."
-              />
-              {valStudents.status === 'valid' && (
-                <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-blue-50 text-blue-600 animate-in zoom-in-75 duration-150">
-                  <CheckCircle2 className="w-4 h-4 text-blue-600" />
-                </div>
-              )}
-              {valStudents.status === 'invalid' && (
-                <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-rose-50 text-rose-600 animate-in zoom-in-75 duration-150">
-                  <AlertCircle className="w-4 h-4 text-rose-600" />
-                </div>
-              )}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <input
+                  type="text"
+                  className={`w-full bg-white border rounded-xl py-3 pl-4 pr-11 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all shadow-sm font-medium ${
+                    valStudents.status === 'valid'
+                      ? 'border-blue-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
+                      : valStudents.status === 'invalid'
+                      ? 'border-rose-300 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10'
+                      : 'border-blue-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
+                  }`}
+                  value={localConfig.studentsUrl || ''}
+                  onChange={e => updateSheetUrl('studentsUrl', e.target.value)}
+                  placeholder="Link (Qualquer Ficheiro Sheets)..."
+                />
+                {valStudents.status === 'valid' && (
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-blue-50 text-blue-600 animate-in zoom-in-75 duration-150">
+                    <CheckCircle2 className="w-4 h-4 text-blue-600" />
+                  </div>
+                )}
+                {valStudents.status === 'invalid' && (
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-rose-50 text-rose-600 animate-in zoom-in-75 duration-150">
+                    <AlertCircle className="w-4 h-4 text-rose-600" />
+                  </div>
+                )}
+              </div>
+              {renderDrivePickerButton('studentsUrl', 'Planilha de Tutoria')}
             </div>
+            {renderSheetFileHint('studentsUrl', valStudents.status)}
             {valStudents.status === 'valid' && (
               <p className={`text-[11px] mt-2 font-medium flex items-center gap-1.5 animate-in fade-in ${isUnifiedSheet ? 'text-emerald-700' : 'text-blue-600'}`}>
                 <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${isUnifiedSheet ? 'text-emerald-600' : 'text-blue-500'}`} />
@@ -670,44 +768,37 @@ const ConfigModal = ({
                 <span className="text-[10px] font-bold text-slate-500 bg-slate-200/60 px-2 py-0.5 rounded-full uppercase tracking-wider">
                   Diário
                 </span>
-                {googleAuth.canUsePicker && (
-                  <button
-                    type="button"
-                    onClick={() => handlePickFromDrive('notesUrl', 'Planilha de Anotações')}
-                    disabled={pickingField === 'notesUrl'}
-                    className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
-                  >
-                    <FolderOpen className="w-3 h-3" />
-                    {pickingField === 'notesUrl' ? 'Abrindo...' : 'Selecionar do Drive'}
-                  </button>
-                )}
               </div>
             </div>
-            <div className="relative">
-              <input
-                type="text"
-                className={`w-full bg-white border rounded-xl py-3 pl-4 pr-11 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all shadow-sm font-medium ${
-                  valNotes.status === 'valid'
-                    ? 'border-blue-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
-                    : valNotes.status === 'invalid'
-                    ? 'border-rose-300 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10'
-                    : 'border-slate-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
-                }`}
-                value={localConfig.notesUrl || ''}
-                onChange={e => setLocalConfig({ ...localConfig, notesUrl: e.target.value })}
-                placeholder="Link..."
-              />
-              {valNotes.status === 'valid' && (
-                <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-blue-50 text-blue-600 animate-in zoom-in-75 duration-150">
-                  <CheckCircle2 className="w-4 h-4 text-blue-600" />
-                </div>
-              )}
-              {valNotes.status === 'invalid' && (
-                <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-rose-50 text-rose-600 animate-in zoom-in-75 duration-150">
-                  <AlertCircle className="w-4 h-4 text-rose-600" />
-                </div>
-              )}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <input
+                  type="text"
+                  className={`w-full bg-white border rounded-xl py-3 pl-4 pr-11 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all shadow-sm font-medium ${
+                    valNotes.status === 'valid'
+                      ? 'border-blue-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
+                      : valNotes.status === 'invalid'
+                      ? 'border-rose-300 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10'
+                      : 'border-slate-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
+                  }`}
+                  value={localConfig.notesUrl || ''}
+                  onChange={e => updateSheetUrl('notesUrl', e.target.value)}
+                  placeholder="Link..."
+                />
+                {valNotes.status === 'valid' && (
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-blue-50 text-blue-600 animate-in zoom-in-75 duration-150">
+                    <CheckCircle2 className="w-4 h-4 text-blue-600" />
+                  </div>
+                )}
+                {valNotes.status === 'invalid' && (
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-rose-50 text-rose-600 animate-in zoom-in-75 duration-150">
+                    <AlertCircle className="w-4 h-4 text-rose-600" />
+                  </div>
+                )}
+              </div>
+              {renderDrivePickerButton('notesUrl', 'Planilha de Anotações')}
             </div>
+            {renderSheetFileHint('notesUrl', valNotes.status)}
             {valNotes.status === 'valid' && (
               <p className="text-[11px] text-blue-600 mt-2 font-medium flex items-center gap-1.5 animate-in fade-in">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-blue-500" />
@@ -744,44 +835,37 @@ const ConfigModal = ({
                 <span className="text-[10px] font-bold text-slate-500 bg-slate-200/60 px-2 py-0.5 rounded-full uppercase tracking-wider">
                   Avaliação
                 </span>
-                {googleAuth.canUsePicker && (
-                  <button
-                    type="button"
-                    onClick={() => handlePickFromDrive('provaUrl', 'Planilha Prova Paulista')}
-                    disabled={pickingField === 'provaUrl'}
-                    className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
-                  >
-                    <FolderOpen className="w-3 h-3" />
-                    {pickingField === 'provaUrl' ? 'Abrindo...' : 'Selecionar do Drive'}
-                  </button>
-                )}
               </div>
             </div>
-            <div className="relative">
-              <input
-                type="text"
-                className={`w-full bg-white border rounded-xl py-3 pl-4 pr-11 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all shadow-sm font-medium ${
-                  valProva.status === 'valid'
-                    ? 'border-blue-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
-                    : valProva.status === 'invalid'
-                    ? 'border-rose-300 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10'
-                    : 'border-slate-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
-                }`}
-                value={localConfig.provaUrl || ''}
-                onChange={e => setLocalConfig({ ...localConfig, provaUrl: e.target.value })}
-                placeholder="Link..."
-              />
-              {valProva.status === 'valid' && (
-                <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-blue-50 text-blue-600 animate-in zoom-in-75 duration-150">
-                  <CheckCircle2 className="w-4 h-4 text-blue-600" />
-                </div>
-              )}
-              {valProva.status === 'invalid' && (
-                <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-rose-50 text-rose-600 animate-in zoom-in-75 duration-150">
-                  <AlertCircle className="w-4 h-4 text-rose-600" />
-                </div>
-              )}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <input
+                  type="text"
+                  className={`w-full bg-white border rounded-xl py-3 pl-4 pr-11 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all shadow-sm font-medium ${
+                    valProva.status === 'valid'
+                      ? 'border-blue-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
+                      : valProva.status === 'invalid'
+                      ? 'border-rose-300 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10'
+                      : 'border-slate-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
+                  }`}
+                  value={localConfig.provaUrl || ''}
+                  onChange={e => updateSheetUrl('provaUrl', e.target.value)}
+                  placeholder="Link..."
+                />
+                {valProva.status === 'valid' && (
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-blue-50 text-blue-600 animate-in zoom-in-75 duration-150">
+                    <CheckCircle2 className="w-4 h-4 text-blue-600" />
+                  </div>
+                )}
+                {valProva.status === 'invalid' && (
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-rose-50 text-rose-600 animate-in zoom-in-75 duration-150">
+                    <AlertCircle className="w-4 h-4 text-rose-600" />
+                  </div>
+                )}
+              </div>
+              {renderDrivePickerButton('provaUrl', 'Planilha Prova Paulista')}
             </div>
+            {renderSheetFileHint('provaUrl', valProva.status)}
             {valProva.status === 'valid' && (
               <p className="text-[11px] text-blue-600 mt-2 font-medium flex items-center gap-1.5 animate-in fade-in">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-blue-500" />
@@ -817,44 +901,37 @@ const ConfigModal = ({
                 <span className="bg-amber-100 text-amber-800 text-[10px] font-black px-2.5 py-1 rounded-lg uppercase tracking-wider flex items-center gap-1.5 border border-amber-200/80">
                   <BookMarked className="w-3.5 h-3.5 text-amber-700" /> Mapão da SED
                 </span>
-                {googleAuth.canUsePicker && (
-                  <button
-                    type="button"
-                    onClick={() => handlePickFromDrive('conceitoUrl', 'Planilha Mapão SED')}
-                    disabled={pickingField === 'conceitoUrl'}
-                    className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
-                  >
-                    <FolderOpen className="w-3 h-3" />
-                    {pickingField === 'conceitoUrl' ? 'Abrindo...' : 'Selecionar do Drive'}
-                  </button>
-                )}
               </div>
             </div>
-            <div className="relative">
-              <input
-                type="text"
-                className={`w-full bg-white border rounded-xl py-3 pl-4 pr-11 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all shadow-sm font-medium ${
-                  valConceito.status === 'valid'
-                    ? 'border-blue-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
-                    : valConceito.status === 'invalid'
-                    ? 'border-rose-300 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10'
-                    : 'border-amber-200 focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10'
-                }`}
-                value={localConfig.conceitoUrl || ''}
-                onChange={e => setLocalConfig({ ...localConfig, conceitoUrl: e.target.value })}
-                placeholder="Link da Folha de Cálculo com os Mapões..."
-              />
-              {valConceito.status === 'valid' && (
-                <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-blue-50 text-blue-600 animate-in zoom-in-75 duration-150">
-                  <CheckCircle2 className="w-4 h-4 text-blue-600" />
-                </div>
-              )}
-              {valConceito.status === 'invalid' && (
-                <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-rose-50 text-rose-600 animate-in zoom-in-75 duration-150">
-                  <AlertCircle className="w-4 h-4 text-rose-600" />
-                </div>
-              )}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <input
+                  type="text"
+                  className={`w-full bg-white border rounded-xl py-3 pl-4 pr-11 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all shadow-sm font-medium ${
+                    valConceito.status === 'valid'
+                      ? 'border-blue-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
+                      : valConceito.status === 'invalid'
+                      ? 'border-rose-300 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10'
+                      : 'border-amber-200 focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10'
+                  }`}
+                  value={localConfig.conceitoUrl || ''}
+                  onChange={e => updateSheetUrl('conceitoUrl', e.target.value)}
+                  placeholder="Link da Folha de Cálculo com os Mapões..."
+                />
+                {valConceito.status === 'valid' && (
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-blue-50 text-blue-600 animate-in zoom-in-75 duration-150">
+                    <CheckCircle2 className="w-4 h-4 text-blue-600" />
+                  </div>
+                )}
+                {valConceito.status === 'invalid' && (
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-rose-50 text-rose-600 animate-in zoom-in-75 duration-150">
+                    <AlertCircle className="w-4 h-4 text-rose-600" />
+                  </div>
+                )}
+              </div>
+              {renderDrivePickerButton('conceitoUrl', 'Planilha Mapão SED')}
             </div>
+            {renderSheetFileHint('conceitoUrl', valConceito.status)}
             {valConceito.status === 'valid' && (
               <p className="text-[11px] text-blue-600 mt-2 font-medium flex items-center gap-1.5 animate-in fade-in">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-blue-500" />
@@ -946,25 +1023,29 @@ const ConfigModal = ({
               Planilha de disciplinas e links rápidos salvos exclusivamente para o período selecionado.
             </p>
             <div className="space-y-3">
-              <div className="relative">
-                <input
-                  type="text"
-                  className="w-full bg-white border border-indigo-200 rounded-xl py-2.5 pl-3.5 pr-10 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 font-medium transition-all shadow-sm"
-                  value={localConfig.disciplinaUrl || ''}
-                  onChange={e => setLocalConfig({ ...localConfig, disciplinaUrl: e.target.value })}
-                  placeholder="Link Planilha Disciplinas (Google Sheets)..."
-                />
-                {localConfig.disciplinaUrl && (
-                  <button
-                    type="button"
-                    onClick={() => setLocalConfig({ ...localConfig, disciplinaUrl: '' })}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
-                    title="Limpar link de disciplinas"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <div className="relative flex-1 min-w-0">
+                  <input
+                    type="text"
+                    className="w-full bg-white border border-indigo-200 rounded-xl py-2.5 pl-3.5 pr-10 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 font-medium transition-all shadow-sm"
+                    value={localConfig.disciplinaUrl || ''}
+                    onChange={e => updateSheetUrl('disciplinaUrl', e.target.value)}
+                    placeholder="Link Planilha Disciplinas (Google Sheets)..."
+                  />
+                  {localConfig.disciplinaUrl && (
+                    <button
+                      type="button"
+                      onClick={() => updateSheetUrl('disciplinaUrl', '')}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+                      title="Limpar link de disciplinas"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                {renderDrivePickerButton('disciplinaUrl', 'Planilha de Disciplinas')}
               </div>
+              {renderSheetFileHint('disciplinaUrl', validateUrl(localConfig.disciplinaUrl, 'sheet').status)}
               <div className="flex items-center justify-between pt-1">
                 <span className="text-xs font-semibold text-slate-600">
                   Atalhos Adicionais: <strong className="text-indigo-700">{(localConfig.customLinks || []).length}</strong> {(localConfig.customLinks || []).length === 1 ? 'link' : 'links'}
