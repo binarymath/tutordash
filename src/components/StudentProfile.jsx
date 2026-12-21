@@ -2431,9 +2431,6 @@ const StudentProfile = ({
           >
             <Download className="w-4 h-4" /> Baixar PDF
           </button>
-          <p className="text-[11px] text-slate-500 font-medium">
-            LGPD (Art. 14): documentos exportados contêm dados de menores — armazene em local restrito e remova da pasta Downloads em PCs compartilhados.
-          </p>
         </div>
       </div>
       </div>
@@ -2572,9 +2569,6 @@ const StudentProfile = ({
             </div>
 
             <div className="w-full space-y-4">
-            <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200/80 text-[11px] text-amber-900 font-medium">
-              <strong>Boas práticas LGPD (Art. 11 e Art. 14):</strong> mantenha as anotações estritamente pedagógicas — evite registrar diagnósticos médicos, laudos clínicos (CIDs) ou detalhes familiares sensíveis em texto livre.
-            </div>
               {studentProfile.notes?.length === 0 ? (
                 <div className="border border-dashed border-slate-200 p-12 rounded-3xl text-center bg-slate-50/40">
                   <p className="text-slate-400 font-bold text-xs uppercase tracking-wider">Este aluno ainda não possui anotações.</p>
