@@ -509,7 +509,7 @@ const ConfigModal = ({
               </div>
             </div>
 
-            {!googleAuth.isConnected && googleAuth.hasClientId && (
+            {!googleAuth.isConnected && googleAuth.hasClientId && !googleAuth.hasEnvApiKey && (
               <div className="mt-3 pt-2.5 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-[11px] text-slate-600">
                   <span className="font-bold text-slate-700">Escopo de acesso:</span>

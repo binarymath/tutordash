@@ -1375,6 +1375,15 @@ const TutorDashApp = () => {
               <p className="text-sm text-slate-600 leading-relaxed max-w-2xl mx-auto">
                 O TutorDash ajuda educadores, professores tutores e gestores escolares a consolidarem o desenvolvimento de suas turmas
               </p>
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-4 text-xs font-semibold text-slate-500">
+                <a href="/privacidade" className="text-blue-600 hover:text-blue-800 hover:underline">
+                  Política de Privacidade
+                </a>
+                <span>•</span>
+                <a href="/termos" className="text-blue-600 hover:text-blue-800 hover:underline">
+                  Termos de Serviço
+                </a>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1404,7 +1413,7 @@ const TutorDashApp = () => {
                 </div>
                 <h3 className="text-sm font-black text-slate-900">Relatórios e Análises</h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Transforme registros escolares em painéis visuais intuitivos e relatórios práticos para a equipe docente.
+                  Transforme planilhas escolares do Google Drive e Google Sheets em painéis visuais intuitivos e relatórios práticos para a equipe docente.
                 </p>
               </div>
             </div>

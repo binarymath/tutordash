@@ -272,7 +272,7 @@
         <h2>7. Medidas de Segurança da Informação (Art. 46)</h2>
         <ul>
           <li>Comunicação criptografada via <strong>HTTPS/TLS</strong> obrigatório (HSTS).</li>
-          <li>Cabeçalhos de proteção no servidor (<code>Content-Security-Policy</code>, <code>Referrer-Policy: no-referrer</code>, <code>X-Content-Type-Options: nosniff</code>, <code>X-Frame-Options: DENY</code> e <code>Permissions-Policy</code>).</li>
+          <li>Cabeçalhos de proteção no servidor (<code>Content-Security-Policy</code>, <code>Referrer-Policy: strict-origin-when-cross-origin</code> nas páginas web e <code>no-referrer</code> nas rotas de API, <code>X-Content-Type-Options: nosniff</code>, <code>X-Frame-Options: DENY</code> e <code>Permissions-Policy</code>).</li>
           <li>Sanitização de conteúdo HTML contra ataques XSS na geração de impressões e relatórios.</li>
           <li><strong>Modo Privacidade (Apresentação):</strong> permite mascarar nomes completos de estudantes para iniciais durante reuniões, conselhos de classe ou exportações.</li>
           <li><strong>Encerramento por inatividade e Modo Computador Compartilhado:</strong> proteção extra para equipamentos usados por múltiplos professores na escola.</li>
