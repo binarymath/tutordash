@@ -42,7 +42,7 @@ const Header = ({
               <LayoutDashboard className="text-white w-5 h-5" />
             </div>
             <div className="flex items-center gap-2">
-              <h1 className="text-xl font-black tracking-tight text-slate-900 hidden sm:block">TutorDash</h1>
+              <h1 className="text-lg sm:text-xl font-black tracking-tight text-slate-900">TutorDash</h1>
             </div>
 
             {/* Seletor de Períodos / Ambientes Isolados */}
