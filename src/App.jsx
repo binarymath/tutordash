@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { AlertCircle, X, ShieldAlert, Lock, Settings, Loader2 } from 'lucide-react';
+import { AlertCircle, X, ShieldAlert, Lock, Settings, Loader2, BarChart3, ShieldCheck, FileSpreadsheet } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { normalizeName, parseGrade, formatDisciplina, toScale10, getSerieFromTurma, formatTurma, resolveStudentActiveTurma, isStudentActive, getBimestreNum, formatPeriodLongLabel } from './utils/helpers';
@@ -1364,10 +1364,55 @@ const TutorDashApp = () => {
 
       <main className={`w-full ${selectedTurma ? 'px-2 sm:px-4 lg:px-6 py-4' : 'px-4 sm:px-6 lg:px-8 xl:px-10 2xl:px-12 py-6'}`}>
         {!hasLgpdConsent ? (
-          <div className="flex flex-col items-center justify-center py-32 text-center">
-            <div className="w-16 h-16 border-4 border-blue-100 border-t-blue-600 rounded-full animate-spin mb-4"></div>
-            <p className="text-slate-500 font-medium text-lg">Aguardando aceite dos termos de uso e privacidade...</p>
-          </div>
+          <section className="max-w-4xl mx-auto pt-6 pb-28 sm:pt-10 space-y-8">
+            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-md p-6 sm:p-10 text-center space-y-4">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200/80">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Painel Pedagógico • Conformidade LGPD
+              </span>
+              <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900">
+                TutorDash
+              </h2>
+              <p className="text-base sm:text-lg font-semibold text-slate-700 max-w-2xl mx-auto">
+                Painel pedagógico de acompanhamento escolar e análise de desempenho bimestral.
+              </p>
+              <p className="text-sm text-slate-600 leading-relaxed max-w-2xl mx-auto">
+                O <strong>TutorDash</strong> ajuda educadores, professores tutores e gestores escolares a consolidar notas do Mapão SED, Prova Paulista, Itinerário Digital, frequência e anotações de tutoria diretamente a partir de planilhas do Google Sheets — com processamento local no seu navegador e sem armazenar dados de estudantes em banco de dados próprio.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-2">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center">
+                  <BarChart3 className="w-5 h-5" />
+                </div>
+                <h3 className="text-sm font-black text-slate-900">Visão 360º do Estudante</h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Acompanhe médias bimestrais, gráficos comparativos por disciplina, frequência, alertas de foco de atenção e histórico de tutoria em um só lugar.
+                </p>
+              </div>
+
+              <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-2">
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center">
+                  <FileSpreadsheet className="w-5 h-5" />
+                </div>
+                <h3 className="text-sm font-black text-slate-900">Integração Privada Google Drive</h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Conecte sua conta Google via OAuth 2.0 em modo somente leitura para carregar planilhas restritas da escola sem precisar torná-las públicas.
+                </p>
+              </div>
+
+              <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-2">
+                <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <h3 className="text-sm font-black text-slate-900">Privacidade e LGPD</h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Processamento em memória no navegador, Modo Privacidade para projeções em reuniões e Modo Computador Compartilhado com encerramento automático.
+                </p>
+              </div>
+            </div>
+          </section>
         ) : data.length === 0 ? (
           <EmptyState onLoad={loadAllData} isLoading={isLoading} canLoad={!!config.studentsUrl} onOpenSettings={() => setShowSettings(true)} />
         ) : (
@@ -1614,8 +1659,8 @@ const TutorDashApp = () => {
         )}
 
         {data.length === 0 ? (
-          <footer className="mt-16 border-t border-slate-200 pt-8 pb-4 flex flex-col items-center text-center">
-            <p className="text-slate-500 mb-4 font-medium max-w-md">
+          <footer className={`mt-16 border-t border-slate-200 pt-8 flex flex-col items-center text-center gap-4 ${!hasLgpdConsent ? 'pb-32' : 'pb-4'}`}>
+            <p className="text-slate-500 font-medium max-w-md text-sm">
               Tem alguma dúvida ou encontrou um problema? Nossa equipe de desenvolvimento está pronta para ajudar.
             </p>
             <a
@@ -1629,6 +1674,17 @@ const TutorDashApp = () => {
               </svg>
               Suporte via WhatsApp
             </a>
+            <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-semibold text-slate-500 pt-2">
+              <span className="font-bold text-slate-700">TutorDash</span>
+              <span>•</span>
+              <a href="/privacidade" className="text-blue-600 hover:text-blue-800 hover:underline">
+                Política de Privacidade
+              </a>
+              <span>•</span>
+              <a href="/termos" className="text-blue-600 hover:text-blue-800 hover:underline">
+                Termos de Serviço
+              </a>
+            </div>
           </footer>
         ) : (
           <a

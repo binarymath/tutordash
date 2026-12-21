@@ -12,7 +12,7 @@ const getLgpdContactEmail = () => {
   } catch {
     // ignora
   }
-  return '';
+  return 'arthguins@gmail.com';
 };
 
 export const PrivacyPolicyContent = () => {
@@ -72,6 +72,9 @@ export const PrivacyPolicyContent = () => {
             </li>
             <li>
               <strong>Token em sessão temporária:</strong> o token OAuth nunca é gravado em <code className="bg-slate-100 px-1 py-0.5 rounded text-[11px] text-slate-700">localStorage</code>; permanece apenas em <code className="bg-slate-100 px-1 py-0.5 rounded text-[11px] text-slate-700">sessionStorage</code> enquanto a aba está aberta e é revogado automaticamente ao sair, por inatividade ou ao limpar dados locais.
+            </li>
+            <li>
+              <strong>Uso Limitado das APIs do Google (Google API Services User Data Policy):</strong> o uso e a transferência pelo TutorDash de informações recebidas das APIs do Google obedecem integralmente à Google API Services User Data Policy, incluindo os requisitos de Uso Limitado (Limited Use). Os dados nunca são vendidos, usados para publicidade ou treinamento de IA/ML.
             </li>
             <li>
               <strong>Proxy seguro sem retenção:</strong> caso uma planilha pública seja usada sem login Google, a requisição passa por <code className="bg-slate-100 px-1 py-0.5 rounded text-[11px] text-slate-700">/api/proxy</code> via <code className="bg-slate-100 px-1 py-0.5 rounded text-[11px] text-slate-700">POST</code> (sem URL na query string), com <code className="bg-slate-100 px-1 py-0.5 rounded text-[11px] text-slate-700">credentials: omit</code>, restrição de domínios Google e <code className="bg-slate-100 px-1 py-0.5 rounded text-[11px] text-slate-700">Cache-Control: no-store, private</code> (sem cache em CDN). <strong>Recomendamos fortemente não usar planilhas com "Qualquer pessoa com o link" para dados de estudantes.</strong>
