@@ -373,4 +373,29 @@ describe('LGPD & Segurança — Proxy (/api/proxy.js)', () => {
 
     expect(res.statusCode).toBe(403);
   });
+
+  it('permite requisições CORS do domínio oficial tutordash.com.br com e sem www', async () => {
+    for (const origin of ['https://tutordash.com.br', 'https://www.tutordash.com.br']) {
+      globalThis.fetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        url: 'https://docs.google.com/spreadsheets/d/123/export?format=csv',
+        headers: new Headers({ 'content-type': 'text/csv; charset=utf-8' }),
+        arrayBuffer: async () => new TextEncoder().encode('ALUNO,NOTA\nAna,9').buffer,
+      });
+
+      const res = createMockRes();
+      await proxyHandler(
+        {
+          method: 'POST',
+          headers: { origin },
+          body: { url: 'https://docs.google.com/spreadsheets/d/123/export?format=csv' },
+        },
+        res
+      );
+
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['access-control-allow-origin']).toBe(origin);
+    }
+  });
 });
