@@ -7,6 +7,8 @@ const ALLOWED_TARGET_HOSTS = [
 ];
 
 const STATIC_ALLOWED_ORIGINS = new Set([
+  'https://tutordash.com.br',
+  'https://www.tutordash.com.br',
   'https://tutordashdracker.vercel.app',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
