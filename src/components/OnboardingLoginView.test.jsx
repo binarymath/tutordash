@@ -128,6 +128,22 @@ describe('OnboardingLoginView — Estágio 2 (Pós-consentimento → Botão Entr
     expect(screen.getByText(/carregando suas turmas/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /gerenciar arquivos do período/i })).toBeInTheDocument();
   });
+
+  it('exibe aviso de sessão encerrada e dados ocultados quando justSignedOut=true', () => {
+    render(
+      <OnboardingLoginView
+        {...defaultProps}
+        hasLgpdConsent={true}
+        isSetupOpen={false}
+        justSignedOut={true}
+        hasSavedStudentsUrl={false}
+      />
+    );
+
+    expect(screen.getByText(/sessão encerrada — dados ocultados com segurança/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /entrar/i })).toBeInTheDocument();
+    expect(screen.queryByText(/carregar planilhas já salvas diretamente/i)).not.toBeInTheDocument();
+  });
 });
 
 describe('OnboardingLoginView — Estágio 3 (Cards com "+" no topo)', () => {

@@ -260,6 +260,7 @@ const TutorDashApp = () => {
     setHasLgpdConsent(false);
     setIsSetupOpen(false);
     setIsLaunchingSetup(false);
+    setIsSignedOutLock(false);
     setSharedComputerModeState(false);
     setPrivacyMode(false);
     window.location.reload();
@@ -267,6 +268,7 @@ const TutorDashApp = () => {
 
   const [isSetupOpen,           setIsSetupOpen]           = useState(false);
   const [isLaunchingSetup,      setIsLaunchingSetup]      = useState(false);
+  const [isSignedOutLock,       setIsSignedOutLock]       = useState(false);
   const [showLinksModal,         setShowLinksModal]        = useState(false);
 
   const openCardsSetup = useCallback(() => {
@@ -307,10 +309,10 @@ const TutorDashApp = () => {
   }, []);
 
   // ── Dados (TanStack Query) ─────────────────────────────────
-  // Apenas passa as URLs para os hooks após o aceite LGPD e fora do modo de
-  // montagem de cards "+" (enquanto o usuário ainda está escolhendo arquivos,
-  // só carrega/abre o painel quando ele apertar "Abrir Painel").
-  const canLoadQueries    = hasLgpdConsent && (!isSetupOpen || isLaunchingSetup);
+  // Apenas passa as URLs para os hooks após o aceite LGPD, enquanto o usuário não
+  // saiu da sessão (isSignedOutLock) e fora do modo de montagem de cards "+"
+  // (só carrega/abre o painel quando ele apertar "Abrir Painel").
+  const canLoadQueries    = hasLgpdConsent && !isSignedOutLock && (!isSetupOpen || isLaunchingSetup);
   const safeStudentsUrl   = canLoadQueries ? config.studentsUrl : '';
   const safeNotesUrl      = canLoadQueries ? config.notesUrl : '';
   const effectiveNotesUrl = (safeNotesUrl && safeNotesUrl.trim() !== safeStudentsUrl.trim())
@@ -544,10 +546,33 @@ const TutorDashApp = () => {
 
   const isSetupOpenRef = useRef(isSetupOpen);
   const isLaunchingSetupRef = useRef(isLaunchingSetup);
+  const isSignedOutLockRef = useRef(isSignedOutLock);
   useEffect(() => {
     isSetupOpenRef.current = isSetupOpen;
     isLaunchingSetupRef.current = isLaunchingSetup;
-  }, [isSetupOpen, isLaunchingSetup]);
+    isSignedOutLockRef.current = isSignedOutLock;
+  }, [isSetupOpen, isLaunchingSetup, isSignedOutLock]);
+
+  const handleGoogleSignOut = useCallback(() => {
+    signOutGoogle();
+    clearApiMemoryCaches();
+    queryClient.cancelQueries();
+    queryClient.removeQueries();
+    queryClient.clear();
+    setSelectedStudent(null);
+    setSelectedTurma(null);
+    setSearchTerm('');
+    setSelectedValue('Todos');
+    setSelectedSessionFilters([]);
+    setShowLowGradesModal(false);
+    setShowTraceabilityModal(false);
+    setShowLinksModal(false);
+    setManualError(null);
+    setDismissedQueryErrorMsg(null);
+    setIsLaunchingSetup(false);
+    setIsSetupOpen(false);
+    setIsSignedOutLock(true);
+  }, [queryClient]);
 
   useEffect(() => {
     // Carrega o SDK do Google Identity Services apenas após o aceite LGPD
@@ -558,9 +583,9 @@ const TutorDashApp = () => {
       setGoogleAuth(nextState);
       if (nextState.isConnected) {
         setManualError(null);
-        // Se o usuário está na tela de seleção de arquivos (cards "+"), não dispara
-        // carregamento automático nem abre o painel — aguarda o clique em "Abrir Painel".
-        if (!isSetupOpenRef.current || isLaunchingSetupRef.current) {
+        // Se o usuário está na tela de seleção de arquivos (cards "+") ou acabou de sair,
+        // não dispara carregamento automático nem abre o painel — aguarda o clique em "Abrir Painel".
+        if (!isSignedOutLockRef.current && (!isSetupOpenRef.current || isLaunchingSetupRef.current)) {
           queryClient.resetQueries();
           queryClient.refetchQueries({ type: 'active' });
         }
@@ -596,12 +621,7 @@ const TutorDashApp = () => {
         if (sharedComputerMode) {
           handleRevokeConsent();
         } else {
-          signOutGoogle();
-          clearApiMemoryCaches();
-          queryClient.cancelQueries();
-          queryClient.clear();
-          setSelectedStudent(null);
-          setSelectedTurma(null);
+          handleGoogleSignOut();
           setManualError('Sessão Google encerrada automaticamente após 30 minutos de inatividade.');
         }
       } else if (remaining <= WARNING_BEFORE_LOGOUT_MS) {
@@ -615,7 +635,7 @@ const TutorDashApp = () => {
       clearInterval(interval);
       events.forEach((ev) => window.removeEventListener(ev, markActive));
     };
-  }, [hasLgpdConsent, sharedComputerMode, googleAuth.isConnected, handleRevokeConsent, queryClient]);
+  }, [hasLgpdConsent, sharedComputerMode, googleAuth.isConnected, handleRevokeConsent, handleGoogleSignOut, queryClient]);
 
   const queryError = errorStudents || errorNotes || errorProvas || errorConceitos;
   const queryErrorMsg = queryError ? queryError.message : null;
@@ -1343,7 +1363,7 @@ const TutorDashApp = () => {
         nextStudent={nextStudent}
         setSelectedStudent={setSelectedStudent}
         isSyncing={isSyncing}
-        onRefresh={!isSetupOpen && data.length > 0 ? () => loadAllData(true) : null}
+        onRefresh={!isSetupOpen && !isSignedOutLock && data.length > 0 ? () => loadAllData(true) : null}
         config={config}
         activeProfile={activeProfile}
         profiles={multiConfig.profiles}
@@ -1356,8 +1376,8 @@ const TutorDashApp = () => {
         onOpenSettings={openCardsSetup}
         onOpenLinksModal={() => setShowLinksModal(true)}
         showStickyName={showStickyName}
-        showActions={hasLgpdConsent && !isSetupOpen && data.length > 0}
-        showPeriodSelector={hasLgpdConsent && !isSetupOpen && data.length > 0}
+        showActions={hasLgpdConsent && !isSetupOpen && !isSignedOutLock && data.length > 0}
+        showPeriodSelector={hasLgpdConsent && !isSetupOpen && !isSignedOutLock && data.length > 0}
         hasLgpdConsent={hasLgpdConsent}
         privacyMode={privacyMode}
         onTogglePrivacyMode={handleTogglePrivacyMode}
@@ -1367,6 +1387,8 @@ const TutorDashApp = () => {
             handleRevokeConsent();
           }
         }}
+        googleAuth={googleAuth}
+        onGoogleSignOut={handleGoogleSignOut}
       />
 
       {inactivityWarningSec !== null && (
@@ -1389,11 +1411,13 @@ const TutorDashApp = () => {
       )}
 
       <main className={`w-full ${selectedTurma ? 'px-2 sm:px-4 lg:px-6 py-4' : 'px-4 sm:px-6 lg:px-8 xl:px-10 2xl:px-12 py-6'}`}>
-        {!hasLgpdConsent || isSetupOpen || data.length === 0 ? (
+        {!hasLgpdConsent || isSignedOutLock || isSetupOpen || data.length === 0 ? (
           <OnboardingLoginView
             hasLgpdConsent={hasLgpdConsent}
             isSetupOpen={isSetupOpen}
-            hasActiveDashboard={data.length > 0}
+            hasActiveDashboard={!isSignedOutLock && data.length > 0}
+            justSignedOut={isSignedOutLock}
+            hideConnectedAuthInBar={true}
             onEnterSetup={openCardsSetup}
             onBackToLogin={() => {
               setIsLaunchingSetup(false);
@@ -1403,6 +1427,7 @@ const TutorDashApp = () => {
               setIsLaunchingSetup(false);
               setIsSetupOpen(false);
             }}
+            onGoogleSignOut={handleGoogleSignOut}
             activeProfile={activeProfile}
             profiles={multiConfig.profiles}
             changeProfile={changeProfile}
@@ -1410,11 +1435,12 @@ const TutorDashApp = () => {
             deleteProfile={deleteProfile}
             renameProfile={renameProfile}
             onLoad={(savedConfig) => {
+              setIsSignedOutLock(false);
               setIsLaunchingSetup(true);
               loadAllData(false, savedConfig);
             }}
             isLoading={isLoading || isLaunchingSetup}
-            hasSavedStudentsUrl={Boolean(config.studentsUrl)}
+            hasSavedStudentsUrl={Boolean(config.studentsUrl) && !isSignedOutLock}
             sharedComputerMode={sharedComputerMode}
             onToggleSharedComputerMode={handleToggleSharedComputerMode}
             onRevokeConsent={handleRevokeConsent}
@@ -1662,7 +1688,7 @@ const TutorDashApp = () => {
           </div>
         )}
 
-        {!hasLgpdConsent || isSetupOpen || data.length === 0 ? (
+        {!hasLgpdConsent || isSignedOutLock || isSetupOpen || data.length === 0 ? (
           <footer className={`mt-10 border-t border-slate-200 pt-8 flex flex-col items-center text-center gap-4 ${!hasLgpdConsent ? 'pb-32' : 'pb-4'}`}>
             <p className="text-slate-500 font-medium max-w-md text-sm">
               Tem alguma dúvida ou encontrou um problema? Nossa equipe de desenvolvimento está pronta para ajudar.

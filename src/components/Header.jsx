@@ -22,6 +22,8 @@ const Header = ({
   onTogglePrivacyMode,
   sharedComputerMode = false,
   onEndSharedSession,
+  googleAuth = null,
+  onGoogleSignOut,
 }) => {
   const [isCreatingProfile, setIsCreatingProfile] = useState(false);
 
@@ -227,6 +229,37 @@ const Header = ({
                 <Settings className="w-5 h-5" />
               </button>
             </>
+          )}
+
+          {/* Conta Google Drive conectada (discreta à direita) + botão Sair */}
+          {hasLgpdConsent && googleAuth?.isConnected && (
+            <div
+              className={`flex items-center gap-1.5 ${
+                showActions ? 'pl-2 ml-0.5 border-l border-slate-200/80' : ''
+              }`}
+            >
+              <div className="inline-flex items-center gap-1.5 bg-sky-50/80 border border-sky-200/80 rounded-full pl-2.5 pr-1 py-0.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-sky-500 shrink-0" />
+                <span
+                  className="hidden sm:inline text-[11px] font-semibold text-sky-900 max-w-[140px] lg:max-w-[180px] truncate"
+                  title={googleAuth.email || 'Google Drive conectado'}
+                >
+                  {googleAuth.email || 'Google Drive'}
+                </span>
+                {onGoogleSignOut && (
+                  <button
+                    type="button"
+                    onClick={onGoogleSignOut}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 hover:text-rose-600 bg-white hover:bg-rose-50 px-2 py-0.5 rounded-full border border-slate-200/90 hover:border-rose-200 transition-colors cursor-pointer"
+                    title="Sair do Google Drive e ocultar os dados do sistema"
+                    aria-label="Sair do Google Drive"
+                  >
+                    <LogOut className="w-3 h-3" />
+                    <span>Sair</span>
+                  </button>
+                )}
+              </div>
+            </div>
           )}
         </div>
       </div>
