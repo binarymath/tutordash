@@ -106,20 +106,24 @@ const FileSourceCard = ({
         compact ? 'p-3.5 min-h-[112px]' : 'p-4 min-h-[164px]'
       } ${borderClass} ${!isSelected ? 'hover:-translate-y-0.5' : ''}`}
     >
-      {/* Topo do Card: Badge + Ações rápidas (quando conectado) */}
-      <div className="flex items-center justify-between gap-2 mb-2.5">
-        <span
-          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
-            isInvalid
-              ? 'bg-rose-100 text-rose-700 border-rose-200'
-              : isValid
-              ? 'bg-blue-100/90 text-blue-700 border-blue-200'
-              : accent.badge
-          }`}
-        >
-          {isValid && <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0" />}
-          {isInvalid ? 'Revisar' : isValid ? 'Ativo' : source.badge}
-        </span>
+      {/* Topo do Card: Badge (quando aplicável) + Ações rápidas (quando conectado) */}
+      <div className="flex items-center justify-between gap-2 mb-2.5 min-h-[22px]">
+        {isInvalid || isValid || source.badge ? (
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
+              isInvalid
+                ? 'bg-rose-100 text-rose-700 border-rose-200'
+                : isValid
+                ? 'bg-blue-100/90 text-blue-700 border-blue-200'
+                : accent.badge
+            }`}
+          >
+            {isValid && <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0" />}
+            {isInvalid ? 'Revisar' : isValid ? 'Ativo' : source.badge}
+          </span>
+        ) : (
+          <span aria-hidden="true" />
+        )}
 
         {isValid && !isCustomLinksCard && onClear && (
           <div className="flex items-center gap-0.5">
