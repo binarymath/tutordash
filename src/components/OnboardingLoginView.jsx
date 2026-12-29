@@ -272,7 +272,7 @@ const OnboardingLoginView = ({
     }
   };
 
-  const handlePickFromDrive = async (fieldKey, label) => {
+  const handlePickFromDrive = async (fieldKey, label, fileType = 'sheet') => {
     setGoogleError('');
     setPickingField(fieldKey);
     try {
@@ -288,6 +288,7 @@ const OnboardingLoginView = ({
       const picked = await openGoogleDrivePicker({
         title: `Selecionar ${label} (Compartilhados comigo)`,
         query: effectiveQuery,
+        fileType,
       });
 
       if (picked?.url) {
@@ -302,7 +303,12 @@ const OnboardingLoginView = ({
         setSelectedField(null);
       }
     } catch (err) {
-      setGoogleError(err?.message || 'Não foi possível selecionar a planilha no Google Drive.');
+      setGoogleError(
+        err?.message ||
+          (fileType === 'form'
+            ? 'Não foi possível selecionar o formulário no Google Drive.'
+            : 'Não foi possível selecionar a planilha no Google Drive.')
+      );
     } finally {
       setPickingField(null);
     }
@@ -802,6 +808,11 @@ const OnboardingLoginView = ({
             fileName={localConfig.sheetLabels?.[source.key] || ''}
             validation={validations[source.key]}
             isSelected={selectedField === source.key}
+            canUseDrivePicker={Boolean(source.pickerLabel && googleAuth.canUsePicker)}
+            isPickingDrive={pickingField === source.key}
+            onPickDrive={() =>
+              handlePickFromDrive(source.key, source.pickerLabel, source.type)
+            }
             onSelect={() =>
               setSelectedField((prev) => (prev === source.key ? null : source.key))
             }
@@ -946,7 +957,11 @@ const OnboardingLoginView = ({
                   <button
                     type="button"
                     onClick={() =>
-                      handlePickFromDrive(selectedSourceMeta.key, selectedSourceMeta.pickerLabel)
+                      handlePickFromDrive(
+                        selectedSourceMeta.key,
+                        selectedSourceMeta.pickerLabel,
+                        selectedSourceMeta.type
+                      )
                     }
                     disabled={pickingField === selectedSourceMeta.key}
                     className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 hover:border-emerald-300 shadow-2xs transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap"
@@ -1023,7 +1038,8 @@ const OnboardingLoginView = ({
                     <p className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1.5">
                       <FolderOpen className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
                       <span className="truncate">
-                        Planilha vinculada: {localConfig.sheetLabels[selectedSourceMeta.key]}
+                        {selectedSourceMeta.type === 'form' ? 'Formulário vinculado' : 'Planilha vinculada'}:{' '}
+                        {localConfig.sheetLabels[selectedSourceMeta.key]}
                       </span>
                     </p>
                   )}

@@ -88,7 +88,7 @@ const ConfigModal = ({
     });
   };
 
-  const handlePickFromDrive = async (fieldKey, label) => {
+  const handlePickFromDrive = async (fieldKey, label, fileType = 'sheet') => {
     setGoogleError('');
     setPickingField(fieldKey);
     try {
@@ -104,6 +104,7 @@ const ConfigModal = ({
       const picked = await openGoogleDrivePicker({
         title: `Selecionar ${label} (Compartilhados comigo)`,
         query: effectiveQuery,
+        fileType,
       });
       if (picked?.url) {
         setLocalConfig((prev) => ({
@@ -115,19 +116,24 @@ const ConfigModal = ({
         }));
       }
     } catch (err) {
-      setGoogleError(err?.message || 'Não foi possível selecionar a planilha no Google Drive.');
+      setGoogleError(
+        err?.message ||
+          (fileType === 'form'
+            ? 'Não foi possível selecionar o formulário no Google Drive.'
+            : 'Não foi possível selecionar a planilha no Google Drive.')
+      );
     } finally {
       setPickingField(null);
     }
   };
 
-  const renderDrivePickerButton = (fieldKey, label) => {
+  const renderDrivePickerButton = (fieldKey, label, fileType = 'sheet') => {
     if (!googleAuth.canUsePicker) return null;
     const isPicking = pickingField === fieldKey;
     return (
       <button
         type="button"
-        onClick={() => handlePickFromDrive(fieldKey, label)}
+        onClick={() => handlePickFromDrive(fieldKey, label, fileType)}
         disabled={isPicking}
         className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/90 hover:border-emerald-300 shadow-2xs transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap"
         title={`Abrir Google Drive para escolher ${label} desta escola`}
@@ -839,31 +845,35 @@ const ConfigModal = ({
                 </span>
               </div>
             </div>
-            <div className="relative">
-              <input
-                type="text"
-                className={`w-full bg-white border rounded-xl py-3 pl-4 pr-11 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all shadow-sm font-medium ${
-                  valForm.status === 'valid'
-                    ? 'border-blue-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
-                    : valForm.status === 'invalid'
-                    ? 'border-rose-300 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10'
-                    : 'border-sky-200 focus:border-sky-500 focus:ring-4 focus:ring-sky-500/10'
-                }`}
-                value={localConfig.formLink || ''}
-                onChange={e => setLocalConfig({ ...localConfig, formLink: e.target.value })}
-                placeholder="Cole o link do seu Google Forms aqui..."
-              />
-              {valForm.status === 'valid' && (
-                <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-blue-50 text-blue-600 animate-in zoom-in-75 duration-150">
-                  <CheckCircle2 className="w-4 h-4 text-blue-600" />
-                </div>
-              )}
-              {valForm.status === 'invalid' && (
-                <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-rose-50 text-rose-600 animate-in zoom-in-75 duration-150">
-                  <AlertCircle className="w-4 h-4 text-rose-600" />
-                </div>
-              )}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <div className="relative flex-1 min-w-0">
+                <input
+                  type="text"
+                  className={`w-full bg-white border rounded-xl py-3 pl-4 pr-11 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all shadow-sm font-medium ${
+                    valForm.status === 'valid'
+                      ? 'border-blue-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
+                      : valForm.status === 'invalid'
+                      ? 'border-rose-300 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10'
+                      : 'border-sky-200 focus:border-sky-500 focus:ring-4 focus:ring-sky-500/10'
+                  }`}
+                  value={localConfig.formLink || ''}
+                  onChange={e => updateSheetUrl('formLink', e.target.value)}
+                  placeholder="Cole o link do seu Google Forms aqui..."
+                />
+                {valForm.status === 'valid' && (
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-blue-50 text-blue-600 animate-in zoom-in-75 duration-150">
+                    <CheckCircle2 className="w-4 h-4 text-blue-600" />
+                  </div>
+                )}
+                {valForm.status === 'invalid' && (
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-rose-50 text-rose-600 animate-in zoom-in-75 duration-150">
+                    <AlertCircle className="w-4 h-4 text-rose-600" />
+                  </div>
+                )}
+              </div>
+              {renderDrivePickerButton('formLink', 'Formulário de Anotações', 'form')}
             </div>
+            {renderSheetFileHint('formLink', valForm.status)}
             {valForm.status === 'valid' && (
               <p className="text-[11px] text-blue-600 mt-2 font-medium flex items-center gap-1.5 animate-in fade-in">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-blue-500" />
