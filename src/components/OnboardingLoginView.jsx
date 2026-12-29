@@ -35,22 +35,18 @@ import {
 import FileSourceCard from './FileSourceCard';
 import PrivacyPolicyModal from './PrivacyPolicyModal';
 import PromptModal from './PromptModal';
-import InvalidDocumentModal from './InvalidDocumentModal';
 import {
   validateUrl,
   CORE_SHEET_SOURCES,
   EXTRA_SHEET_SOURCES,
   ALL_SHEET_SOURCES,
-  getFriendlyLinkedLabel,
 } from '../utils/sheetSources';
-import { DOCUMENT_SLOT_INFO } from '../utils/documentValidator';
 import { sanitizeExternalUrl } from '../utils/helpers';
 import { classifySelectedFiles } from '../utils/fileClassifier';
 import {
   isUnifiedStudentsUrl,
   inspectStudentsSpreadsheetFormat,
-  validateDocumentForSlot,
-  inspectSpreadsheetWithValidation,
+  inspectSpreadsheetType,
 } from '../services/api';
 import {
   getGoogleAuthState,
@@ -97,7 +93,6 @@ const OnboardingLoginView = ({
   onReturnToDashboard,
   onGoogleSignOut,
   onClearDriveLockAndLinks,
-  onPermissionDenied,
   activeProfile = 'Principal',
   profiles = {},
   changeProfile,
@@ -126,13 +121,10 @@ const OnboardingLoginView = ({
   const [promptModal, setPromptModal] = useState(null);
   const [unifiedStatusByUrl, setUnifiedStatusByUrl] = useState({});
 
-  // Google OAuth, Picker e Raio-X Estrutural
+  // Google OAuth & Picker
   const [googleAuth, setGoogleAuth] = useState(() => getGoogleAuthState());
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
   const [pickingField, setPickingField] = useState(null);
-  const [validatingField, setValidatingField] = useState(null);
-  const [verifiedDocs, setVerifiedDocs] = useState({});
-  const [invalidDocItems, setInvalidDocItems] = useState([]);
   const [isPickingBatch, setIsPickingBatch] = useState(false);
   const [batchSummary, setBatchSummary] = useState('');
   const [unmatchedFiles, setUnmatchedFiles] = useState([]);
@@ -168,16 +160,16 @@ const OnboardingLoginView = ({
     }
   }, [selectedField]);
 
-  // Validações em tempo real (estritas por tipo: planilhas só aceitam Sheets/.xlsx/.csv; Forms só aceita Google Forms)
+  // Validações em tempo real
   const validations = useMemo(
     () => ({
-      studentsUrl: validateUrl(localConfig.studentsUrl, 'sheet', { strict: true }),
-      conceitoUrl: validateUrl(localConfig.conceitoUrl, 'sheet', { strict: true }),
-      provaUrl: validateUrl(localConfig.provaUrl, 'sheet', { strict: true }),
-      notesUrl: validateUrl(localConfig.notesUrl, 'sheet', { strict: true }),
-      formLink: validateUrl(localConfig.formLink, 'form', { strict: true }),
-      disciplinaUrl: validateUrl(localConfig.disciplinaUrl, 'sheet', { strict: true }),
-      itinerarioUrl: validateUrl(localConfig.itinerarioUrl, 'sheet', { strict: true }),
+      studentsUrl: validateUrl(localConfig.studentsUrl, 'sheet'),
+      conceitoUrl: validateUrl(localConfig.conceitoUrl, 'sheet'),
+      provaUrl: validateUrl(localConfig.provaUrl, 'sheet'),
+      notesUrl: validateUrl(localConfig.notesUrl, 'sheet'),
+      formLink: validateUrl(localConfig.formLink, 'form'),
+      disciplinaUrl: validateUrl(localConfig.disciplinaUrl, 'sheet'),
+      itinerarioUrl: validateUrl(localConfig.itinerarioUrl, 'sheet'),
     }),
     [localConfig]
   );
@@ -263,117 +255,19 @@ const OnboardingLoginView = ({
       delete updatedLabels[fieldKey];
       next.sheetLabels = updatedLabels;
     }
-    setVerifiedDocs((prev) => {
-      if (!prev[fieldKey]) return prev;
-      const copy = { ...prev };
-      delete copy[fieldKey];
-      return copy;
-    });
     persistConfig(next);
   };
 
-  const handleMoveInvalidItemToCard = (item) => {
-    if (!item?.detectedType || !item?.url) return;
-    const targetKey = item.detectedType;
-    const nextConfig = {
-      ...localConfig,
-      [targetKey]: item.url,
-      sheetLabels: {
-        ...(localConfig.sheetLabels || {}),
-        ...(item.fileName ? { [targetKey]: item.fileName } : {}),
-      },
-    };
-    if (item.expectedType && item.expectedType !== targetKey && selectedField === item.expectedType) {
-      nextConfig[item.expectedType] = profiles[activeProfile]?.[item.expectedType] || '';
-    }
-    persistConfig(nextConfig);
-    setVerifiedDocs((prev) => ({
-      ...prev,
-      [targetKey]: {
-        ...item,
-        valid: true,
-        expectedType: targetKey,
-        reasonCode: 'OK',
-      },
-    }));
-    if (targetKey === 'disciplinaUrl' || targetKey === 'itinerarioUrl') {
-      setShowExtras(true);
-    }
-    setSelectedField(null);
-    setInvalidDocItems((prev) => prev.filter((x) => x !== item));
-  };
-
-  const handleConfirmField = async (e) => {
+  const handleConfirmField = (e) => {
     if (e) e.preventDefault();
-    if (!selectedField || selectedField === 'customLinks' || validatingField) return;
-    const fieldKey = selectedField;
-    const trimmed = String(localConfig[fieldKey] || '').trim();
-    const sourceMeta = ALL_SHEET_SOURCES.find((s) => s.key === fieldKey);
-    const check = validateUrl(trimmed, sourceMeta?.type || 'sheet', { strict: true });
-
-    if (check.status === 'empty') {
-      handleClearField(fieldKey);
+    if (!selectedField || selectedField === 'customLinks') return;
+    const trimmed = String(localConfig[selectedField] || '').trim();
+    const next = { ...localConfig, [selectedField]: trimmed };
+    persistConfig(next);
+    const sourceMeta = ALL_SHEET_SOURCES.find((s) => s.key === selectedField);
+    const check = validateUrl(trimmed, sourceMeta?.type || 'sheet');
+    if (check.status === 'valid' || check.status === 'empty') {
       setSelectedField(null);
-      return;
-    }
-    if (check.status === 'invalid') {
-      return;
-    }
-
-    setGoogleError('');
-    setValidatingField(fieldKey);
-    try {
-      const existingLabel = localConfig.sheetLabels?.[fieldKey] || '';
-      const result = await validateDocumentForSlot(trimmed, fieldKey, { name: existingLabel });
-
-      if (result?.valid) {
-        const next = {
-          ...localConfig,
-          [fieldKey]: trimmed,
-          ...(result.fileName
-            ? { sheetLabels: { ...(localConfig.sheetLabels || {}), [fieldKey]: result.fileName } }
-            : {}),
-        };
-        persistConfig(next);
-        setVerifiedDocs((prev) => ({ ...prev, [fieldKey]: result }));
-        setSelectedField(null);
-        return;
-      }
-
-      // Reverte rascunho para o valor anteriormente salvo para impedir vínculo inválido
-      const savedFallback = profiles[activeProfile]?.[fieldKey] || '';
-      setLocalConfig((prev) => ({ ...prev, [fieldKey]: savedFallback }));
-
-      if (result?.reasonCode === 'PERMISSION_DENIED') {
-        if (onPermissionDenied) {
-          onPermissionDenied([
-            {
-              key: fieldKey,
-              sourceTitle: DOCUMENT_SLOT_INFO[fieldKey]?.title || sourceMeta?.title || 'Documento',
-              fileName: getFriendlyLinkedLabel(trimmed, existingLabel, sourceMeta?.type || 'sheet'),
-              url: trimmed,
-              reason: result.permissionReason || 'PERMISSION_DENIED',
-              errorMessage: result.summary || '',
-            },
-          ]);
-        } else {
-          setGoogleError(result.summary || 'Você não tem permissão para acessar este documento.');
-        }
-        return;
-      }
-
-      setInvalidDocItems([
-        {
-          ...result,
-          expectedType: fieldKey,
-          url: trimmed,
-          fileName:
-            result?.fileName ||
-            getFriendlyLinkedLabel(trimmed, existingLabel, sourceMeta?.type || 'sheet'),
-        },
-      ]);
-    } finally {
-      setValidatingField(null);
     }
   };
 
@@ -418,54 +312,15 @@ const OnboardingLoginView = ({
       });
 
       if (picked?.url) {
-        setPickingField(null);
-        setValidatingField(fieldKey);
-        const result = await validateDocumentForSlot(picked.url, fieldKey, {
-          name: picked.name || '',
-          mimeType: picked.mimeType || '',
-        });
-
-        if (result?.valid) {
-          const next = {
-            ...localConfig,
-            [fieldKey]: picked.url,
-            ...(picked.name || result.fileName
-              ? {
-                  sheetLabels: {
-                    ...(localConfig.sheetLabels || {}),
-                    [fieldKey]: picked.name || result.fileName,
-                  },
-                }
-              : {}),
-          };
-          persistConfig(next);
-          setVerifiedDocs((prev) => ({ ...prev, [fieldKey]: result }));
-          setSelectedField(null);
-        } else if (result?.reasonCode === 'PERMISSION_DENIED') {
-          if (onPermissionDenied) {
-            onPermissionDenied([
-              {
-                key: fieldKey,
-                sourceTitle: DOCUMENT_SLOT_INFO[fieldKey]?.title || label || 'Documento',
-                fileName: picked.name || getFriendlyLinkedLabel(picked.url, '', fileType),
-                url: picked.url,
-                reason: result.permissionReason || 'PERMISSION_DENIED',
-                errorMessage: result.summary || '',
-              },
-            ]);
-          } else {
-            setGoogleError(result.summary || 'Você não tem permissão para acessar este documento.');
-          }
-        } else {
-          setInvalidDocItems([
-            {
-              ...result,
-              expectedType: fieldKey,
-              url: picked.url,
-              fileName: picked.name || result?.fileName || getFriendlyLinkedLabel(picked.url, '', fileType),
-            },
-          ]);
-        }
+        const next = {
+          ...localConfig,
+          [fieldKey]: picked.url,
+          ...(picked.name
+            ? { sheetLabels: { ...(localConfig.sheetLabels || {}), [fieldKey]: picked.name } }
+            : {}),
+        };
+        persistConfig(next);
+        setSelectedField(null);
       }
     } catch (err) {
       setGoogleError(
@@ -476,7 +331,6 @@ const OnboardingLoginView = ({
       );
     } finally {
       setPickingField(null);
-      setValidatingField(null);
     }
   };
 
@@ -496,19 +350,9 @@ const OnboardingLoginView = ({
         return;
       }
 
-      const { matched, unmatched, rejected = [], validations: batchValidations = {} } =
-        await classifySelectedFiles(pickedFiles, {
-          validateFile: (file, candidateKey) =>
-            validateDocumentForSlot(file.url, candidateKey, {
-              name: file.name || '',
-              mimeType: file.mimeType || '',
-            }),
-          inspectWithValidation: (url, file) =>
-            inspectSpreadsheetWithValidation(url, {
-              name: file?.name || '',
-              mimeType: file?.mimeType || '',
-            }),
-        });
+      const { matched, unmatched } = await classifySelectedFiles(pickedFiles, {
+        inspectContent: inspectSpreadsheetType,
+      });
 
       const matchedEntries = Object.entries(matched);
       if (matchedEntries.length > 0) {
@@ -529,7 +373,6 @@ const OnboardingLoginView = ({
         }
 
         persistConfig(nextConfig);
-        setVerifiedDocs((prev) => ({ ...prev, ...batchValidations }));
         setSelectedField(null);
         if (touchedExtras) {
           setShowExtras(true);
@@ -537,43 +380,13 @@ const OnboardingLoginView = ({
 
         setBatchSummary(
           matchedEntries.length === 1
-            ? '1 arquivo identificado e validado automaticamente no card.'
-            : `${matchedEntries.length} arquivos identificados e validados automaticamente nos cards.`
+            ? '1 arquivo identificado automaticamente no card.'
+            : `${matchedEntries.length} arquivos identificados automaticamente nos cards.`
         );
       }
 
       if (unmatched.length > 0) {
         setUnmatchedFiles(unmatched);
-      }
-
-      if (rejected.length > 0) {
-        const permissionRejected = rejected
-          .filter((item) => item.validation?.reasonCode === 'PERMISSION_DENIED')
-          .map((item, idx) => ({
-            key: item.expectedType || `batch-${idx}`,
-            sourceTitle:
-              (item.expectedType && DOCUMENT_SLOT_INFO[item.expectedType]?.title) || 'Documento do Drive',
-            fileName: item.file?.name || getFriendlyLinkedLabel(item.file?.url, '', 'sheet'),
-            url: item.file?.url || '',
-            reason: item.validation?.permissionReason || 'PERMISSION_DENIED',
-            errorMessage: item.validation?.summary || '',
-          }));
-
-        const structureRejected = rejected
-          .filter((item) => item.validation?.reasonCode !== 'PERMISSION_DENIED')
-          .map((item) => ({
-            ...item.validation,
-            expectedType: item.expectedType || item.validation?.expectedType || null,
-            url: item.file?.url || '',
-            fileName: item.file?.name || item.validation?.fileName || 'Arquivo selecionado',
-          }));
-
-        if (permissionRejected.length > 0 && onPermissionDenied) {
-          onPermissionDenied(permissionRejected);
-        }
-        if (structureRejected.length > 0) {
-          setInvalidDocItems(structureRejected);
-        }
       }
     } catch (err) {
       setGoogleError(err?.message || 'Não foi possível selecionar os arquivos no Google Drive.');
@@ -582,47 +395,24 @@ const OnboardingLoginView = ({
     }
   };
 
-  const handleAssignUnmatchedFile = async (index, fieldKey) => {
+  const handleAssignUnmatchedFile = (index, fieldKey) => {
     if (!fieldKey) return;
     const target = unmatchedFiles[index];
     if (!target?.file?.url) return;
 
-    setValidatingField(fieldKey);
-    try {
-      const result = await validateDocumentForSlot(target.file.url, fieldKey, {
-        name: target.file.name || '',
-        mimeType: target.file.mimeType || '',
-      });
-
-      if (!result?.valid) {
-        setInvalidDocItems([
-          {
-            ...result,
-            expectedType: fieldKey,
-            url: target.file.url,
-            fileName: target.file.name || result?.fileName || 'Arquivo selecionado',
-          },
-        ]);
-        return;
-      }
-
-      const nextConfig = {
-        ...localConfig,
-        [fieldKey]: target.file.url,
-        sheetLabels: {
-          ...(localConfig.sheetLabels || {}),
-          ...(target.file.name ? { [fieldKey]: target.file.name } : {}),
-        },
-      };
-      persistConfig(nextConfig);
-      setVerifiedDocs((prev) => ({ ...prev, [fieldKey]: result }));
-      if (fieldKey === 'disciplinaUrl' || fieldKey === 'itinerarioUrl') {
-        setShowExtras(true);
-      }
-      setUnmatchedFiles((prev) => prev.filter((_, i) => i !== index));
-    } finally {
-      setValidatingField(null);
+    const nextConfig = {
+      ...localConfig,
+      [fieldKey]: target.file.url,
+      sheetLabels: {
+        ...(localConfig.sheetLabels || {}),
+        ...(target.file.name ? { [fieldKey]: target.file.name } : {}),
+      },
+    };
+    persistConfig(nextConfig);
+    if (fieldKey === 'disciplinaUrl' || fieldKey === 'itinerarioUrl') {
+      setShowExtras(true);
     }
+    setUnmatchedFiles((prev) => prev.filter((_, i) => i !== index));
   };
 
   const handleDismissUnmatchedFile = (index) => {
@@ -1054,17 +844,9 @@ const OnboardingLoginView = ({
 
             <button
               type="submit"
-              disabled={validatingField === selectedSourceMeta.key}
-              className="shrink-0 inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer"
+              className="shrink-0 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer"
             >
-              {validatingField === selectedSourceMeta.key ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Verificando...</span>
-                </>
-              ) : (
-                <span>Confirmar</span>
-              )}
+              Confirmar
             </button>
           </div>
 
@@ -1503,8 +1285,6 @@ const OnboardingLoginView = ({
             isUnifiedBadge={source.key === 'studentsUrl' && isUnifiedSheet}
             canUseDrivePicker={Boolean(source.pickerLabel && googleAuth.isConnected && googleAuth.canUsePicker)}
             isPickingDrive={pickingField === source.key}
-            isValidating={validatingField === source.key}
-            verifiedInfo={verifiedDocs[source.key] || null}
             onPickDrive={() =>
               handlePickFromDrive(source.key, source.pickerLabel, source.type)
             }
@@ -1588,9 +1368,7 @@ const OnboardingLoginView = ({
                     <option value="" disabled>
                       Escolher card...
                     </option>
-                    {ALL_SHEET_SOURCES.filter(
-                      (src) => !item.duplicateOfField || src.key === item.duplicateOfField
-                    ).map((src) => (
+                    {ALL_SHEET_SOURCES.map((src) => (
                       <option key={src.key} value={src.key}>
                         {src.title}
                       </option>
@@ -1672,8 +1450,6 @@ const OnboardingLoginView = ({
                 fileName={localConfig.sheetLabels?.[source.key] || ''}
                 validation={validations[source.key]}
                 isSelected={selectedField === source.key}
-                isValidating={validatingField === source.key}
-                verifiedInfo={verifiedDocs[source.key] || null}
                 onSelect={() =>
                   setSelectedField((prev) => (prev === source.key ? null : source.key))
                 }
@@ -1768,7 +1544,7 @@ const OnboardingLoginView = ({
           <button
             type="button"
             onClick={handleLaunchDashboard}
-            disabled={!isCoreReady || isLoading || isDriveAuthLocked || Boolean(validatingField) || isPickingBatch}
+            disabled={!isCoreReady || isLoading || isDriveAuthLocked}
             className="w-full sm:w-auto min-w-[230px] bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-700 hover:to-indigo-800 disabled:bg-none disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white py-3.5 px-7 rounded-2xl font-bold text-sm shadow-md shadow-blue-600/20 hover:shadow-lg flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer"
           >
             {isLoading ? (
@@ -1787,14 +1563,6 @@ const OnboardingLoginView = ({
       </div>
 
       {/* Modais auxiliares */}
-      <InvalidDocumentModal
-        isOpen={invalidDocItems.length > 0}
-        items={invalidDocItems}
-        isSetupOpen={true}
-        onClose={() => setInvalidDocItems([])}
-        onMoveToCard={handleMoveInvalidItemToCard}
-      />
-
       <PrivacyPolicyModal
         isOpen={showPolicyModal}
         onClose={() => setShowPolicyModal(false)}
