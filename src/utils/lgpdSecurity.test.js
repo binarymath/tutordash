@@ -224,6 +224,9 @@ describe('LGPD & Segurança — Consentimento, Modo Compartilhado e Limpeza Tota
       expect(picked.name).toBe('Mapão SED 2026 - E.E. Modelo');
       expect(picked.url).toBe('https://docs.google.com/spreadsheets/d/SHEET_ESCOLA_A/edit');
 
+      // Apenas 2 abas (sem duplicar Drives compartilhados)
+      expect(createdViews).toHaveLength(2);
+
       // Aba 1: Compartilhados comigo com pastas + planilhas e busca preenchida
       expect(createdViews[0].label).toBe('Compartilhados comigo');
       expect(createdViews[0].ownedByMe).toBe(false);
@@ -233,9 +236,9 @@ describe('LGPD & Segurança — Consentimento, Modo Compartilhado e Limpeza Tota
       expect(createdViews[0].mimeTypes).toContain('application/vnd.google-apps.spreadsheet');
       expect(createdViews[0].query).toBe('E.E. Modelo');
 
-      // Aba 3 (Meu Drive): nunca combina ownedByMe=true com enableDrives=true
-      expect(createdViews[2].ownedByMe).toBe(true);
-      expect(createdViews[2].enableDrives).toBe(false);
+      // Aba 2 (Meu Drive): nunca combina ownedByMe=true com enableDrives=true
+      expect(createdViews[1].ownedByMe).toBe(true);
+      expect(createdViews[1].enableDrives).toBe(false);
       expect(enabledFeatures).toContain('support_drives');
       expect(pickerSize).toBeTruthy();
       expect(pickerSize.w).toBeGreaterThanOrEqual(300);
