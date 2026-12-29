@@ -81,9 +81,12 @@ const OnboardingLoginView = ({
   hasLgpdConsent = false,
   isSetupOpen = false,
   hasActiveDashboard = false,
+  justSignedOut = false,
+  hideConnectedAuthInBar = false,
   onEnterSetup,
   onBackToLogin,
   onReturnToDashboard,
+  onGoogleSignOut,
   activeProfile = 'Principal',
   profiles = {},
   changeProfile,
@@ -460,6 +463,13 @@ const OnboardingLoginView = ({
                 </div>
               ) : (
                 <div className="max-w-sm mx-auto space-y-3.5 animate-fade-in-up">
+                  {justSignedOut && (
+                    <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-sky-50 border border-sky-200 text-xs font-semibold text-sky-900">
+                      <Lock className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                      <span>Sessão encerrada — dados ocultados com segurança</span>
+                    </div>
+                  )}
+
                   <button
                     type="button"
                     onClick={onEnterSetup}
@@ -620,20 +630,27 @@ const OnboardingLoginView = ({
           {/* Ação Compacta do Google Drive (Planilhas Privadas) */}
           <div className="flex items-center gap-2 flex-wrap shrink-0">
             {googleAuth.isConnected ? (
-              <div className="inline-flex items-center gap-2 bg-sky-50 border border-sky-200 rounded-xl px-3 py-1.5">
-                <span className="w-2 h-2 rounded-full bg-sky-500 shrink-0" />
-                <span className="text-xs font-bold text-sky-900 max-w-[200px] truncate">
-                  {googleAuth.email || 'Google Drive conectado'}
+              hideConnectedAuthInBar ? (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50/80 border border-sky-200/80 text-xs font-bold text-sky-800">
+                  <span className="w-1.5 h-1.5 rounded-full bg-sky-500 shrink-0" />
+                  <span>Google Drive pronto</span>
                 </span>
-                <button
-                  type="button"
-                  onClick={() => signOutGoogle()}
-                  className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 hover:text-rose-600 bg-white hover:bg-rose-50 px-2 py-0.5 rounded-lg border border-slate-200 transition-colors cursor-pointer"
-                >
-                  <LogOut className="w-3 h-3" />
-                  Sair
-                </button>
-              </div>
+              ) : (
+                <div className="inline-flex items-center gap-2 bg-sky-50 border border-sky-200 rounded-xl px-3 py-1.5">
+                  <span className="w-2 h-2 rounded-full bg-sky-500 shrink-0" />
+                  <span className="text-xs font-bold text-sky-900 max-w-[200px] truncate">
+                    {googleAuth.email || 'Google Drive conectado'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => (onGoogleSignOut ? onGoogleSignOut() : signOutGoogle())}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 hover:text-rose-600 bg-white hover:bg-rose-50 px-2 py-0.5 rounded-lg border border-slate-200 transition-colors cursor-pointer"
+                  >
+                    <LogOut className="w-3 h-3" />
+                    Sair
+                  </button>
+                </div>
+              )
             ) : googleAuth.hasClientId ? (
               <button
                 type="button"

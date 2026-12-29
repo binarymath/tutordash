@@ -297,5 +297,45 @@ describe('Header', () => {
     expect(screen.getByRole('button', { name: 'Ensino Fundamental' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /\+ Novo Período/i })).toBeInTheDocument();
   });
+
+  it('exibe discretamente o e-mail conectado e botão Sair no cabeçalho à direita quando Google Drive está conectado', () => {
+    const onGoogleSignOut = vi.fn();
+    render(
+      <Header
+        {...defaultProps}
+        googleAuth={{ isConnected: true, email: 'arthguins@gmail.com' }}
+        onGoogleSignOut={onGoogleSignOut}
+      />
+    );
+
+    expect(screen.getByText('arthguins@gmail.com')).toBeInTheDocument();
+    const signOutBtn = screen.getByRole('button', { name: /sair do google drive/i });
+    expect(signOutBtn).toBeInTheDocument();
+
+    fireEvent.click(signOutBtn);
+    expect(onGoogleSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('não exibe e-mail nem botão Sair quando Google Drive está desconectado ou sem consentimento LGPD', () => {
+    const { rerender } = render(
+      <Header
+        {...defaultProps}
+        googleAuth={{ isConnected: false, email: '' }}
+        onGoogleSignOut={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('button', { name: /sair do google drive/i })).not.toBeInTheDocument();
+
+    rerender(
+      <Header
+        {...defaultProps}
+        hasLgpdConsent={false}
+        googleAuth={{ isConnected: true, email: 'arthguins@gmail.com' }}
+        onGoogleSignOut={vi.fn()}
+      />
+    );
+    expect(screen.queryByText('arthguins@gmail.com')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /sair do google drive/i })).not.toBeInTheDocument();
+  });
 });
 
