@@ -5,72 +5,41 @@
 
 /**
  * Validação inteligente de links em tempo real para planilhas Google Sheets
- * e formulários Google Forms.
- * Com `strict: true`, planilhas exigem link Google Sheets (/d/...) ou arquivo .xlsx/.csv.
+ * e formulários externos (Google Forms).
  */
-export const validateUrl = (url, type = 'sheet', { strict = false } = {}) => {
+export const validateUrl = (url, type = 'sheet') => {
   if (!url || !url.trim()) return { status: 'empty', message: '' };
   const str = url.trim();
-  const lower = str.toLowerCase();
 
   // Verifica se o texto tem formato mínimo de endereço
   if (!str.includes('.') || str.includes(' ') || str.length < 5) {
     return {
       status: 'invalid',
-      message:
-        type === 'form'
-          ? 'Insira um link válido do Google Forms (ex: https://docs.google.com/forms/d/...).'
-          : 'Insira um link web válido (ex: https://docs.google.com/spreadsheets/d/...).',
+      message: 'Insira um link web válido (ex: https://docs.google.com/spreadsheets/d/...).',
     };
   }
 
   // Prevenção de equívocos comuns no Google Workspace
-  if (
-    lower.includes('drive.google.com/drive/folders') ||
-    (lower.includes('drive.google.com/drive/u/') && lower.includes('/folders/'))
-  ) {
-    return {
-      status: 'invalid',
-      message: 'Link de pasta do Drive detectado. Selecione o arquivo específico e copie o link dele.',
-    };
-  }
-  if (lower.includes('docs.google.com/document')) {
-    return {
-      status: 'invalid',
-      message:
-        type === 'form'
-          ? 'Link do Google Docs (texto). Este card requer um Google Forms.'
-          : 'Link do Google Docs (texto). O sistema requer uma planilha (Sheets).',
-    };
-  }
-  if (lower.includes('docs.google.com/presentation')) {
-    return {
-      status: 'invalid',
-      message:
-        type === 'form'
-          ? 'Link de apresentação. Este card requer um Google Forms.'
-          : 'Link de apresentação. O sistema requer uma planilha Google Sheets.',
-    };
-  }
-
   if (type === 'sheet') {
     if (
-      lower.includes('docs.google.com/forms') ||
-      lower.includes('forms.gle/') ||
-      lower.includes('forms.google.com/')
+      str.includes('drive.google.com/drive/folders') ||
+      (str.includes('drive.google.com/drive/u/') && str.includes('/folders/'))
     ) {
       return {
         status: 'invalid',
-        message: 'Link de Google Forms detectado. Use este link no card "Formulário de Anotações".',
+        message: 'Link de pasta do Drive detectado. Abra a planilha e copie o link do arquivo.',
       };
     }
-  }
-
-  if (type === 'form') {
-    if (lower.includes('docs.google.com/spreadsheets')) {
+    if (str.includes('docs.google.com/document')) {
       return {
         status: 'invalid',
-        message: 'Link de planilha (Google Sheets) detectado. Este card aceita apenas Google Forms.',
+        message: 'Link do Google Docs (texto). O sistema requer uma planilha (Sheets).',
+      };
+    }
+    if (str.includes('docs.google.com/presentation')) {
+      return {
+        status: 'invalid',
+        message: 'Link de apresentação. O sistema requer uma planilha Google Sheets.',
       };
     }
   }
@@ -94,26 +63,8 @@ export const validateUrl = (url, type = 'sheet', { strict = false } = {}) => {
     };
   }
 
-  // Validação específica para Formulários Google (somente Google Forms)
-  if (type === 'form') {
-    if (
-      lower.includes('docs.google.com/forms') ||
-      lower.includes('forms.gle/') ||
-      lower.includes('forms.google.com/')
-    ) {
-      return {
-        status: 'valid',
-        message: 'Formulário Google Forms verificado e pronto',
-      };
-    }
-    return {
-      status: 'invalid',
-      message: 'Informe um link do Google Forms (docs.google.com/forms/... ou forms.gle/...).',
-    };
-  }
-
   // Validação específica para planilhas do Google Sheets
-  if (lower.includes('docs.google.com/spreadsheets')) {
+  if (str.includes('docs.google.com/spreadsheets')) {
     if (!str.match(/\/d\/([a-zA-Z0-9-_]+)/)) {
       return {
         status: 'invalid',
@@ -126,30 +77,21 @@ export const validateUrl = (url, type = 'sheet', { strict = false } = {}) => {
     };
   }
 
-  // Arquivos de planilha diretos (.xlsx, .xls, .csv ou exportação de planilha)
-  const pathname = parsedUrl.pathname.toLowerCase();
-  const isSpreadsheetFileUrl =
-    pathname.endsWith('.xlsx') ||
-    pathname.endsWith('.xls') ||
-    pathname.endsWith('.csv') ||
-    lower.includes('format=xlsx') ||
-    lower.includes('format=csv');
-
-  if (isSpreadsheetFileUrl) {
+  // Validação específica para Formulários Google
+  if (type === 'form') {
+    if (str.includes('docs.google.com/forms') || str.includes('forms.gle')) {
+      return {
+        status: 'valid',
+        message: 'Formulário Google Forms verificado e pronto',
+      };
+    }
     return {
       status: 'valid',
-      message: 'Arquivo de planilha verificado e pronto',
+      message: 'Link externo verificado e pronto',
     };
   }
 
-  if (strict) {
-    return {
-      status: 'invalid',
-      message: 'Informe um link de planilha Google Sheets (docs.google.com/spreadsheets/d/...) ou arquivo .xlsx/.csv.',
-    };
-  }
-
-  // Links válidos genéricos (compatível com testes legados)
+  // Links válidos genéricos (compatível com testes e planilhas web)
   return {
     status: 'valid',
     message: 'Link verificado e pronto',

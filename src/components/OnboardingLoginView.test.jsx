@@ -50,18 +50,6 @@ beforeEach(() => {
   setCustomGoogleClientId('');
   setCustomGoogleApiKey('');
   clearGoogleAuthSession();
-  vi.spyOn(api, 'validateDocumentForSlot').mockImplementation(async (url, expectedKey, metadata = {}) => ({
-    valid: true,
-    expectedType: expectedKey,
-    detectedType: expectedKey,
-    confidence: 'high',
-    isOfficialModel: false,
-    matchedChecks: ['Estrutura verificada'],
-    missingChecks: [],
-    reasonCode: 'OK',
-    summary: 'Estrutura verificada com sucesso.',
-    fileName: metadata.name || '',
-  }));
 });
 
 describe('OnboardingLoginView — Estágio 1 (Pré-consentimento LGPD)', () => {
@@ -228,7 +216,7 @@ describe('OnboardingLoginView — Estágio 3 (Cards com "+" no topo)', () => {
     expect(screen.getByRole('button', { name: /abrir painel/i })).toBeDisabled();
   });
 
-  it('abre painel inline ao clicar em um card "+", valida link, salva e habilita Abrir Painel', async () => {
+  it('abre painel inline ao clicar em um card "+", valida link, salva e habilita Abrir Painel', () => {
     const saveProfile = vi.fn();
     const onLoad = vi.fn();
 
@@ -260,12 +248,10 @@ describe('OnboardingLoginView — Estágio 3 (Cards com "+" no topo)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /confirmar/i }));
 
-    await waitFor(() => {
-      expect(saveProfile).toHaveBeenCalledWith(
-        'Principal',
-        expect.objectContaining({ studentsUrl: validUrl })
-      );
-    });
+    expect(saveProfile).toHaveBeenCalledWith(
+      'Principal',
+      expect.objectContaining({ studentsUrl: validUrl })
+    );
     expect(screen.getByText('1/4 conectados')).toBeInTheDocument();
 
     // Agora Abrir Painel está habilitado
@@ -699,7 +685,7 @@ describe('OnboardingLoginView — Estágio 3 (Cards com "+" no topo)', () => {
       expect(screen.getByText('TutorDash - Conselho de Classe - Ensino Médio')).toBeInTheDocument();
       expect(screen.getByText('TutorDash - Prova Paulista -EM')).toBeInTheDocument();
       expect(screen.getByText('Tutordash - Anotações - Ensino Médio')).toBeInTheDocument();
-      expect(screen.getByText(/4 arquivos identificados e validados automaticamente nos cards/i)).toBeInTheDocument();
+      expect(screen.getByText(/4 arquivos identificados automaticamente nos cards/i)).toBeInTheDocument();
 
       // Não abre o painel automaticamente
       expect(onLoad).not.toHaveBeenCalled();
@@ -719,106 +705,5 @@ describe('OnboardingLoginView — Estágio 3 (Cards com "+" no topo)', () => {
       window.google = originalGoogle;
       clearGoogleAuthSession();
     }
-  });
-
-  it('bloqueia planilha incompatível no Raio-X Estrutural e abre InvalidDocumentModal sem salvar', async () => {
-    vi.spyOn(api, 'validateDocumentForSlot').mockResolvedValueOnce({
-      valid: false,
-      expectedType: 'studentsUrl',
-      detectedType: null,
-      reasonCode: 'INVALID_STRUCTURE',
-      missingChecks: ['Não encontramos colunas de Aluno/Tutorado e Tutor/Professor na estrutura'],
-      summary: 'Esta planilha não é compatível com "Acompanhamento Tutoria".',
-      fileName: 'Controle Financeiro',
-    });
-
-    const saveProfile = vi.fn();
-    render(
-      <OnboardingLoginView
-        {...defaultProps}
-        hasLgpdConsent={true}
-        isSetupOpen={true}
-        saveProfile={saveProfile}
-      />
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: /adicionar acompanhamento tutoria/i }));
-    const input = screen.getByLabelText(/link para acompanhamento tutoria/i);
-    fireEvent.change(input, {
-      target: { value: 'https://docs.google.com/spreadsheets/d/FINANCEIRO_999/edit' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: /confirmar/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText('Documento incompatível com este card')).toBeInTheDocument();
-    });
-
-    expect(saveProfile).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: /abrir painel/i })).toBeDisabled();
-  });
-
-  it('oferece botão Mover para o card correto com 1 clique quando planilha é válida para outro card', async () => {
-    const conselhoUrl = 'https://docs.google.com/spreadsheets/d/CONSELHO_WRONG_SLOT/edit';
-    vi.spyOn(api, 'validateDocumentForSlot').mockResolvedValueOnce({
-      valid: false,
-      expectedType: 'studentsUrl',
-      detectedType: 'conceitoUrl',
-      reasonCode: 'WRONG_DOCUMENT_TYPE',
-      missingChecks: ['Não encontramos colunas de Aluno/Tutorado e Tutor/Professor na estrutura'],
-      summary: 'Esta planilha não corresponde a Acompanhamento Tutoria. Identificamos que ela é do tipo Conselho de Classe.',
-      fileName: 'TutorDash - Conselho de Classe - EM',
-    });
-
-    const saveProfile = vi.fn();
-    render(
-      <OnboardingLoginView
-        {...defaultProps}
-        hasLgpdConsent={true}
-        isSetupOpen={true}
-        saveProfile={saveProfile}
-      />
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: /adicionar acompanhamento tutoria/i }));
-    const input = screen.getByLabelText(/link para acompanhamento tutoria/i);
-    fireEvent.change(input, { target: { value: conselhoUrl } });
-    fireEvent.click(screen.getByRole('button', { name: /confirmar/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText('Arquivo pertence a outro card')).toBeInTheDocument();
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: /mover para conselho de classe/i }));
-
-    expect(saveProfile).toHaveBeenCalledWith(
-      'Principal',
-      expect.objectContaining({
-        studentsUrl: '',
-        conceitoUrl: conselhoUrl,
-      })
-    );
-    expect(screen.getByText('TutorDash - Conselho de Classe - EM')).toBeInTheDocument();
-  });
-
-  it('bloqueia link que não é Google Forms no card Formulário de Anotações', () => {
-    const saveProfile = vi.fn();
-    render(
-      <OnboardingLoginView
-        {...defaultProps}
-        hasLgpdConsent={true}
-        isSetupOpen={true}
-        saveProfile={saveProfile}
-      />
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: /adicionar formulário de anotações/i }));
-    const input = screen.getByLabelText(/link para formulário de anotações/i);
-    fireEvent.change(input, {
-      target: { value: 'https://docs.google.com/spreadsheets/d/NAO_E_FORM/edit' },
-    });
-
-    expect(screen.getByText(/este card aceita apenas google forms/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /confirmar/i }));
-    expect(saveProfile).not.toHaveBeenCalled();
   });
 });

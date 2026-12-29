@@ -4,7 +4,7 @@ import { fetchItinerario } from '../services/api';
 export const useItinerario = (url) => {
   return useQuery({
     queryKey: ['itinerario', url],
-    queryFn: () => fetchItinerario(url, { validateStructure: true }),
+    queryFn: () => fetchItinerario(url),
     enabled: !!url,
     refetchInterval: 5 * 60 * 1000,
   });

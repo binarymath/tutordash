@@ -8,10 +8,7 @@ const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       refetchOnWindowFocus: false,
-      retry: (failureCount, error) => {
-        if (error?.code === 'PRIVATE_SHEET' || error?.code === 'INVALID_DOCUMENT_STRUCTURE') return false;
-        return failureCount < 1;
-      }
+      retry: 1
     }
   }
 })

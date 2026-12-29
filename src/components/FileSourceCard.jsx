@@ -68,8 +68,6 @@ const FileSourceCard = ({
   isUnifiedBadge = false,
   canUseDrivePicker = false,
   isPickingDrive = false,
-  isValidating = false,
-  verifiedInfo = null,
   onPickDrive,
   onSelect,
   onClear,
@@ -110,12 +108,7 @@ const FileSourceCard = ({
     >
       {/* Topo do Card: Badge (quando aplicável) + Ações rápidas (quando conectado) */}
       <div className="flex items-center justify-between gap-2 mb-2.5 min-h-[22px]">
-        {isValidating ? (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border bg-sky-100/90 text-sky-800 border-sky-200">
-            <Loader2 className="w-2.5 h-2.5 animate-spin shrink-0" />
-            Verificando
-          </span>
-        ) : isInvalid || isValid || source.badge ? (
+        {isInvalid || isValid || source.badge ? (
           <span
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
               isInvalid
@@ -173,9 +166,7 @@ const FileSourceCard = ({
               : accent.plusBg
           }`}
         >
-          {isValidating ? (
-            <Loader2 className={`${compact ? 'w-4 h-4' : 'w-5 h-5'} animate-spin`} />
-          ) : isInvalid ? (
+          {isInvalid ? (
             <AlertCircle className={compact ? 'w-4 h-4' : 'w-5 h-5'} />
           ) : isValid ? (
             <CheckCircle2 className={compact ? 'w-4 h-4' : 'w-5 h-5'} />
@@ -188,11 +179,7 @@ const FileSourceCard = ({
           <h4 className={`${compact ? 'text-xs' : 'text-sm'} font-black text-slate-900 leading-snug truncate`}>
             {source.title}
           </h4>
-          {isValidating ? (
-            <p className="text-[11px] font-semibold text-sky-700 mt-0.5">
-              Verificando estrutura do arquivo...
-            </p>
-          ) : isValid ? (
+          {isValid ? (
             <div className="mt-0.5 space-y-0.5">
               <p
                 className="text-[11px] font-semibold text-blue-700 truncate"
@@ -204,10 +191,6 @@ const FileSourceCard = ({
                 <p className="text-[10px] font-medium text-slate-500 truncate">
                   {isUnifiedBadge
                     ? 'Planilha unificada (inclui anotações)'
-                    : verifiedInfo?.isOfficialModel
-                    ? 'Modelo oficial verificado'
-                    : verifiedInfo?.valid
-                    ? 'Estrutura verificada'
                     : fileName
                     ? 'Vinculado via Google Drive'
                     : source.type === 'form'
@@ -234,22 +217,20 @@ const FileSourceCard = ({
           {canUseDrivePicker && onPickDrive && !isCustomLinksCard ? (
             <button
               type="button"
-              disabled={isPickingDrive || isValidating}
+              disabled={isPickingDrive}
               onClick={(e) => {
                 e.stopPropagation();
                 onPickDrive();
               }}
               className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200/90 transition-colors cursor-pointer disabled:opacity-60"
             >
-              {isPickingDrive || isValidating ? (
+              {isPickingDrive ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-700" />
               ) : (
                 <FolderOpen className="w-3.5 h-3.5 text-sky-700" />
               )}
               <span>
-                {isValidating
-                  ? 'Verificando...'
-                  : isPickingDrive
+                {isPickingDrive
                   ? 'Abrindo Drive...'
                   : isValid
                   ? 'Trocar no Drive'
