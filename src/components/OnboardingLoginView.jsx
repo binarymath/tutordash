@@ -80,8 +80,10 @@ const DEFAULT_PROFILE_DATA = {
 const OnboardingLoginView = ({
   hasLgpdConsent = false,
   isSetupOpen = false,
+  hasActiveDashboard = false,
   onEnterSetup,
   onBackToLogin,
+  onReturnToDashboard,
   activeProfile = 'Principal',
   profiles = {},
   changeProfile,
@@ -99,7 +101,13 @@ const OnboardingLoginView = ({
     () => profiles[activeProfile] || { ...DEFAULT_PROFILE_DATA }
   );
   const [selectedField, setSelectedField] = useState(null);
-  const [showExtras, setShowExtras] = useState(false);
+  const [showExtras, setShowExtras] = useState(() => {
+    const initial = profiles[activeProfile] || DEFAULT_PROFILE_DATA;
+    return Boolean(
+      hasActiveDashboard &&
+        (initial.disciplinaUrl || initial.itinerarioUrl || (initial.customLinks || []).length > 0)
+    );
+  });
   const [showPolicyModal, setShowPolicyModal] = useState(false);
   const [promptModal, setPromptModal] = useState(null);
   const [unifiedStatusByUrl, setUnifiedStatusByUrl] = useState({});
@@ -549,24 +557,39 @@ const OnboardingLoginView = ({
 
         <div className="p-4 sm:px-6 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-3">
-            {onBackToLogin && (
+            {hasActiveDashboard && onReturnToDashboard ? (
               <button
                 type="button"
                 onClick={() => {
                   setSelectedField(null);
-                  onBackToLogin();
+                  onReturnToDashboard();
                 }}
-                className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-slate-200/80 transition-colors cursor-pointer shrink-0"
-                title="Voltar para a tela inicial"
-                aria-label="Voltar para a tela inicial"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-slate-600 hover:text-blue-700 bg-slate-50 hover:bg-blue-50 border border-slate-200/90 hover:border-blue-200 transition-colors cursor-pointer shrink-0"
+                title="Voltar ao painel sem alterar os dados atuais"
               >
                 <ArrowLeft className="w-4 h-4" />
+                <span>Voltar ao Painel</span>
               </button>
+            ) : (
+              onBackToLogin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedField(null);
+                    onBackToLogin();
+                  }}
+                  className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-slate-200/80 transition-colors cursor-pointer shrink-0"
+                  title="Voltar para a tela inicial"
+                  aria-label="Voltar para a tela inicial"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+              )
             )}
             <div>
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h2 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
-                  Conecte os arquivos do período
+                  {hasActiveDashboard ? 'Arquivos ativos do período' : 'Conecte os arquivos do período'}
                 </h2>
                 <span
                   className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
@@ -580,14 +603,16 @@ const OnboardingLoginView = ({
                       isCoreReady ? 'bg-emerald-500' : 'bg-amber-500'
                     }`}
                   />
-                  {isCoreReady ? 'Base pronta' : 'Base obrigatória pendente'}
+                  {isCoreReady ? (hasActiveDashboard ? 'Base ativa' : 'Base pronta') : 'Base obrigatória pendente'}
                 </span>
                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
-                  {validCoreCount}/{totalCoreCount} conectados
+                  {validCoreCount}/{totalCoreCount} {hasActiveDashboard ? 'ativos' : 'conectados'}
                 </span>
               </div>
               <p className="text-xs text-slate-500 font-medium mt-0.5">
-                Clique nos cards com <strong>+</strong> abaixo para escolher planilhas do Google Drive ou colar o link.
+                {hasActiveDashboard
+                  ? 'Visualize as planilhas e formulários ativos neste período, adicione novos arquivos nos cards + ou substitua qualquer fonte.'
+                  : <>Clique nos cards com <strong>+</strong> abaixo para escolher planilhas do Google Drive ou colar o link.</>}
               </p>
             </div>
           </div>
@@ -808,6 +833,7 @@ const OnboardingLoginView = ({
             fileName={localConfig.sheetLabels?.[source.key] || ''}
             validation={validations[source.key]}
             isSelected={selectedField === source.key}
+            isUnifiedBadge={source.key === 'studentsUrl' && isUnifiedSheet}
             canUseDrivePicker={Boolean(source.pickerLabel && googleAuth.canUsePicker)}
             isPickingDrive={pickingField === source.key}
             onPickDrive={() =>
@@ -1219,7 +1245,7 @@ const OnboardingLoginView = ({
               </>
             ) : (
               <>
-                <span>Abrir Painel</span>
+                <span>{hasActiveDashboard ? 'Atualizar Painel' : 'Abrir Painel'}</span>
                 <ArrowRight className="w-4 h-4" />
               </>
             )}
