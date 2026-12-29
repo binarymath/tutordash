@@ -135,10 +135,10 @@ const ConfigModal = ({
         type="button"
         onClick={() => handlePickFromDrive(fieldKey, label, fileType)}
         disabled={isPicking}
-        className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/90 hover:border-emerald-300 shadow-2xs transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap"
+        className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-bold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200/90 hover:border-sky-300 shadow-2xs transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap"
         title={`Abrir Google Drive para escolher ${label} desta escola`}
       >
-        {isPicking ? <Loader2 className="w-4 h-4 animate-spin text-emerald-700" /> : <FolderOpen className="w-4 h-4 text-emerald-700" />}
+        {isPicking ? <Loader2 className="w-4 h-4 animate-spin text-sky-700" /> : <FolderOpen className="w-4 h-4 text-sky-700" />}
         <span>{isPicking ? 'Abrindo Drive...' : 'Selecionar do Drive'}</span>
       </button>
     );
@@ -148,8 +148,8 @@ const ConfigModal = ({
     const fileName = localConfig.sheetLabels?.[fieldKey];
     if (fileName) {
       return (
-        <p className="text-[11px] text-emerald-700 mt-1.5 font-semibold flex items-center gap-1.5 animate-in fade-in">
-          <FolderOpen className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
+        <p className="text-[11px] text-sky-700 mt-1.5 font-semibold flex items-center gap-1.5 animate-in fade-in">
+          <FolderOpen className="w-3.5 h-3.5 shrink-0 text-sky-600" />
           <span className="truncate">Planilha vinculada: {fileName}</span>
         </p>
       );
@@ -366,14 +366,14 @@ const ConfigModal = ({
           {/* Acesso Seguro a Planilhas Privadas (Google OAuth 2.0) */}
           <div className={`rounded-2xl border p-4 transition-all ${
             googleAuth.isConnected
-              ? 'border-emerald-200 bg-emerald-50/40'
+              ? 'border-sky-200 bg-sky-50/40'
               : 'border-slate-200/90 bg-slate-50/60'
           }`}>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-start gap-3">
                 <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
                   googleAuth.isConnected
-                    ? 'bg-emerald-100 text-emerald-700 border-emerald-200'
+                    ? 'bg-sky-100 text-sky-700 border-sky-200'
                     : 'bg-white text-slate-600 border-slate-200'
                 }`}>
                   <Lock className="w-4 h-4" />
@@ -443,7 +443,7 @@ const ConfigModal = ({
                       !googleAuth.hasApiKey
                         ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
                         : googleAuth.scopeMode === 'drive.file'
-                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 cursor-pointer'
+                          ? 'bg-sky-100 text-sky-800 border border-sky-300 cursor-pointer'
                           : 'bg-white text-slate-500 border border-slate-200 hover:bg-slate-100 cursor-pointer'
                     }`}
                   >
@@ -605,8 +605,8 @@ const ConfigModal = ({
             </div>
             {renderSheetFileHint('studentsUrl', valStudents.status)}
             {valStudents.status === 'valid' && (
-              <p className={`text-[11px] mt-2 font-medium flex items-center gap-1.5 animate-in fade-in ${isUnifiedSheet ? 'text-emerald-700' : 'text-blue-600'}`}>
-                <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${isUnifiedSheet ? 'text-emerald-600' : 'text-blue-500'}`} />
+              <p className={`text-[11px] mt-2 font-medium flex items-center gap-1.5 animate-in fade-in ${isUnifiedSheet ? 'text-sky-700' : 'text-blue-600'}`}>
+                <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${isUnifiedSheet ? 'text-sky-600' : 'text-blue-500'}`} />
                 <span>
                   {isUnifiedSheet
                     ? 'Planilha unificada detectada: turmas, tutores e anotações já integrados neste link.'
