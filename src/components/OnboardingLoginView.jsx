@@ -81,12 +81,14 @@ const OnboardingLoginView = ({
   hasLgpdConsent = false,
   isSetupOpen = false,
   hasActiveDashboard = false,
+  isDriveAuthLocked = false,
   justSignedOut = false,
   hideConnectedAuthInBar = false,
   onEnterSetup,
   onBackToLogin,
   onReturnToDashboard,
   onGoogleSignOut,
+  onClearDriveLockAndLinks,
   activeProfile = 'Principal',
   profiles = {},
   changeProfile,
@@ -375,7 +377,7 @@ const OnboardingLoginView = ({
   };
 
   const handleLaunchDashboard = () => {
-    if (!isCoreReady || isLoading) return;
+    if (!isCoreReady || isLoading || isDriveAuthLocked) return;
     const configToSave = isUnifiedSheet
       ? { ...localConfig, notesUrl: '' }
       : localConfig;
@@ -463,10 +465,10 @@ const OnboardingLoginView = ({
                 </div>
               ) : (
                 <div className="max-w-sm mx-auto space-y-3.5 animate-fade-in-up">
-                  {justSignedOut && (
+                  {(justSignedOut || isDriveAuthLocked) && (
                     <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-sky-50 border border-sky-200 text-xs font-semibold text-sky-900">
                       <Lock className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                      <span>Sessão encerrada — dados ocultados com segurança</span>
+                      <span>Sessão desconectada — dados ocultados com segurança</span>
                     </div>
                   )}
 
@@ -599,28 +601,43 @@ const OnboardingLoginView = ({
             <div>
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h2 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
-                  {hasActiveDashboard ? 'Arquivos ativos do período' : 'Conecte os arquivos do período'}
+                  {isDriveAuthLocked
+                    ? 'Acesso protegido pelo Google Drive'
+                    : hasActiveDashboard
+                    ? 'Arquivos ativos do período'
+                    : 'Conecte os arquivos do período'}
                 </h2>
-                <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                    isCoreReady
-                      ? 'bg-blue-50 text-blue-700 border-blue-200'
-                      : 'bg-amber-50 text-amber-700 border-amber-200'
-                  }`}
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      isCoreReady ? 'bg-blue-600' : 'bg-amber-500'
-                    }`}
-                  />
-                  {isCoreReady ? (hasActiveDashboard ? 'Base ativa' : 'Base pronta') : 'Base obrigatória pendente'}
-                </span>
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
-                  {validCoreCount}/{totalCoreCount} {hasActiveDashboard ? 'ativos' : 'conectados'}
-                </span>
+                {isDriveAuthLocked ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-sky-50 text-sky-800 border-sky-200">
+                    <Lock className="w-3 h-3 text-sky-600" />
+                    Drive desconectado
+                  </span>
+                ) : (
+                  <>
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                        isCoreReady
+                          ? 'bg-blue-50 text-blue-700 border-blue-200'
+                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          isCoreReady ? 'bg-blue-600' : 'bg-amber-500'
+                        }`}
+                      />
+                      {isCoreReady ? (hasActiveDashboard ? 'Base ativa' : 'Base pronta') : 'Base obrigatória pendente'}
+                    </span>
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                      {validCoreCount}/{totalCoreCount} {hasActiveDashboard ? 'ativos' : 'conectados'}
+                    </span>
+                  </>
+                )}
               </div>
               <p className="text-xs text-slate-500 font-medium mt-0.5">
-                {hasActiveDashboard
+                {isDriveAuthLocked
+                  ? 'Os arquivos e dados do painel permanecem ocultos enquanto o Google Drive estiver desconectado.'
+                  : hasActiveDashboard
                   ? 'Visualize as planilhas e formulários ativos neste período, adicione novos arquivos nos cards + ou substitua qualquer fonte.'
                   : <>Clique nos cards com <strong>+</strong> abaixo para escolher planilhas do Google Drive ou colar o link.</>}
               </p>
@@ -836,7 +853,62 @@ const OnboardingLoginView = ({
         </div>
       </div>
 
-      {/* GRADE PRINCIPAL DE CARDS COM "+" NO TOPO DA TELA */}
+      {/* GRADE PRINCIPAL DE CARDS COM "+" NO TOPO DA TELA (ou aviso de bloqueio quando Drive desconectado) */}
+      {isDriveAuthLocked ? (
+        <div className="bg-white rounded-3xl border-2 border-dashed border-sky-200 p-8 sm:p-10 text-center space-y-4 shadow-xs animate-fade-in-up">
+          <div className="w-14 h-14 rounded-2xl bg-sky-50 border border-sky-200 text-sky-600 flex items-center justify-center mx-auto">
+            <Lock className="w-7 h-7" />
+          </div>
+          <div className="space-y-1.5 max-w-lg mx-auto">
+            <h3 className="text-lg font-black text-slate-900">
+              Google Drive desconectado
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Para proteger as informações escolares, as planilhas vinculadas e os dados dos estudantes ficam ocultos até que você conecte novamente sua conta Google.
+            </p>
+          </div>
+          <div className="pt-1 flex flex-col sm:flex-row items-center justify-center gap-3">
+            {googleAuth.hasClientId ? (
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                disabled={isConnectingGoogle}
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl text-sm font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 disabled:opacity-60 shadow-md shadow-blue-600/20 transition-all cursor-pointer"
+              >
+                {isConnectingGoogle ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Lock className="w-4 h-4" />
+                )}
+                <span>{isConnectingGoogle ? 'Conectando...' : 'Conectar Google Drive'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowOAuthSetup(true)}
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl text-sm font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-md transition-all cursor-pointer"
+              >
+                <Lock className="w-4 h-4" />
+                <span>Configurar Google Drive</span>
+              </button>
+            )}
+
+            {onClearDriveLockAndLinks && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedField(null);
+                  onClearDriveLockAndLinks();
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-2xl text-xs font-bold text-slate-600 hover:text-blue-700 bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-200 transition-colors cursor-pointer"
+              >
+                <span>Começar com novos arquivos</span>
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+      <>
       <div
         className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5 ${
           isUnifiedSheet ? 'xl:grid-cols-4' : 'xl:grid-cols-5'
@@ -851,7 +923,7 @@ const OnboardingLoginView = ({
             validation={validations[source.key]}
             isSelected={selectedField === source.key}
             isUnifiedBadge={source.key === 'studentsUrl' && isUnifiedSheet}
-            canUseDrivePicker={Boolean(source.pickerLabel && googleAuth.canUsePicker)}
+            canUseDrivePicker={Boolean(source.pickerLabel && googleAuth.isConnected && googleAuth.canUsePicker)}
             isPickingDrive={pickingField === source.key}
             onPickDrive={() =>
               handlePickFromDrive(source.key, source.pickerLabel, source.type)
@@ -1185,6 +1257,8 @@ const OnboardingLoginView = ({
           </div>
         )}
       </div>
+      </>
+      )}
 
       {/* BARRA DE AÇÃO FINAL (Sincronizar e Abrir Painel) */}
       <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-4 sm:px-6 sm:py-4 flex flex-col md:flex-row items-center justify-between gap-4">
@@ -1244,15 +1318,19 @@ const OnboardingLoginView = ({
         </div>
 
         <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
-          {!isCoreReady && (
+          {isDriveAuthLocked ? (
+            <span className="text-[11px] font-semibold text-sky-700 text-center sm:text-right">
+              Conecte o <strong>Google Drive</strong> para abrir o painel
+            </span>
+          ) : !isCoreReady ? (
             <span className="text-[11px] font-semibold text-amber-700 text-center sm:text-right">
               Adicione a <strong>Planilha de Tutoria</strong> para continuar
             </span>
-          )}
+          ) : null}
           <button
             type="button"
             onClick={handleLaunchDashboard}
-            disabled={!isCoreReady || isLoading}
+            disabled={!isCoreReady || isLoading || isDriveAuthLocked}
             className="w-full sm:w-auto min-w-[230px] bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-700 hover:to-indigo-800 disabled:bg-none disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white py-3.5 px-7 rounded-2xl font-bold text-sm shadow-md shadow-blue-600/20 hover:shadow-lg flex items-center justify-center gap-2 transition-all active:scale-[0.99] cursor-pointer"
           >
             {isLoading ? (
