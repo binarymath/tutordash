@@ -11,6 +11,7 @@ export const STORAGE_KEYS = {
   CONFIG: 'tutorDashConfig',
   SHARED_MODE: 'tutordash_shared_mode',
   PRIVACY_MODE: 'tutordash_privacy_mode',
+  SIGNED_OUT: 'tutordash_signed_out',
   GOOGLE_CLIENT_ID: 'tutordash_google_client_id',
   GOOGLE_API_KEY: 'tutordash_google_api_key',
   GOOGLE_SCOPE_MODE: 'tutordash_google_scope_mode',
@@ -202,6 +203,44 @@ export const writePrivacyMode = (enabled) => {
       } else {
         sessionStorage.removeItem(STORAGE_KEYS.PRIVACY_MODE);
       }
+    }
+  } catch {
+    // ignora
+  }
+};
+
+export const readSignedOutState = () => {
+  try {
+    if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(STORAGE_KEYS.SIGNED_OUT) === 'true') {
+      return true;
+    }
+  } catch {
+    // ignora
+  }
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEYS.SIGNED_OUT) === 'true') {
+      return true;
+    }
+  } catch {
+    // ignora
+  }
+  return false;
+};
+
+export const writeSignedOutState = (signedOut, { sharedMode = false } = {}) => {
+  const locked = Boolean(signedOut);
+  try {
+    if (!locked) {
+      if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEYS.SIGNED_OUT);
+      if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(STORAGE_KEYS.SIGNED_OUT);
+      return;
+    }
+    if (sharedMode) {
+      if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(STORAGE_KEYS.SIGNED_OUT, 'true');
+      if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEYS.SIGNED_OUT);
+    } else {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEYS.SIGNED_OUT, 'true');
+      if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(STORAGE_KEYS.SIGNED_OUT);
     }
   } catch {
     // ignora

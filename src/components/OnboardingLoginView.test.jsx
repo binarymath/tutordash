@@ -129,7 +129,7 @@ describe('OnboardingLoginView — Estágio 2 (Pós-consentimento → Botão Entr
     expect(screen.getByRole('button', { name: /gerenciar arquivos do período/i })).toBeInTheDocument();
   });
 
-  it('exibe aviso de sessão encerrada e dados ocultados quando justSignedOut=true', () => {
+  it('exibe aviso de sessão desconectada e dados ocultados quando justSignedOut=true', () => {
     render(
       <OnboardingLoginView
         {...defaultProps}
@@ -140,9 +140,52 @@ describe('OnboardingLoginView — Estágio 2 (Pós-consentimento → Botão Entr
       />
     );
 
-    expect(screen.getByText(/sessão encerrada — dados ocultados com segurança/i)).toBeInTheDocument();
+    expect(screen.getByText(/sessão desconectada — dados ocultados com segurança/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /entrar/i })).toBeInTheDocument();
     expect(screen.queryByText(/carregar planilhas já salvas diretamente/i)).not.toBeInTheDocument();
+  });
+
+  it('oculta nomes de planilhas vinculadas e bloqueia Abrir Painel quando isDriveAuthLocked=true', () => {
+    const onLoad = vi.fn();
+    const onClearDriveLockAndLinks = vi.fn();
+    const lockedProfiles = {
+      Principal: {
+        ...emptyProfiles.Principal,
+        studentsUrl: 'https://docs.google.com/spreadsheets/d/TUTORIA_123/edit',
+        conceitoUrl: 'https://docs.google.com/spreadsheets/d/MAPAO_456/edit',
+        sheetLabels: {
+          studentsUrl: 'TutorDash - Acompanhamento Tutoria - Modelo',
+          conceitoUrl: 'TutorDash - Conselho de Sala - Modelo',
+        },
+      },
+    };
+
+    render(
+      <OnboardingLoginView
+        {...defaultProps}
+        hasLgpdConsent={true}
+        isSetupOpen={true}
+        isDriveAuthLocked={true}
+        profiles={lockedProfiles}
+        onLoad={onLoad}
+        onClearDriveLockAndLinks={onClearDriveLockAndLinks}
+      />
+    );
+
+    // Nenhuma planilha vinculada pode ficar visível enquanto desconectado
+    expect(screen.queryByText(/acompanhamento tutoria/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/conselho de sala/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/google drive desconectado/i)).toBeInTheDocument();
+
+    // Botão Abrir Painel deve permanecer desabilitado
+    const openBtn = screen.getByRole('button', { name: /abrir painel/i });
+    expect(openBtn).toBeDisabled();
+    fireEvent.click(openBtn);
+    expect(onLoad).not.toHaveBeenCalled();
+
+    // Opção de começar com novos arquivos funciona
+    fireEvent.click(screen.getByRole('button', { name: /começar com novos arquivos/i }));
+    expect(onClearDriveLockAndLinks).toHaveBeenCalledTimes(1);
   });
 });
 
