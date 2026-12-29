@@ -153,6 +153,7 @@ describe('LGPD & Segurança — Consentimento, Modo Compartilhado e Limpeza Tota
     const createdViews = [];
     let registeredCallback = null;
     const enabledFeatures = [];
+    let pickerSize = null;
 
     class FakeDocsView {
       constructor(viewId) {
@@ -183,6 +184,7 @@ describe('LGPD & Segurança — Consentimento, Modo Compartilhado e Limpeza Tota
       setDeveloperKey() { return this; }
       setAppId() { return this; }
       setOrigin() { return this; }
+      setSize(w, h) { pickerSize = { w, h }; return this; }
       addView() { return this; }
       enableFeature(f) { enabledFeatures.push(f); return this; }
       setCallback(cb) { registeredCallback = cb; return this; }
@@ -235,6 +237,11 @@ describe('LGPD & Segurança — Consentimento, Modo Compartilhado e Limpeza Tota
       expect(createdViews[2].ownedByMe).toBe(true);
       expect(createdViews[2].enableDrives).toBe(false);
       expect(enabledFeatures).toContain('support_drives');
+      expect(pickerSize).toBeTruthy();
+      expect(pickerSize.w).toBeGreaterThanOrEqual(300);
+      expect(pickerSize.w).toBeLessThanOrEqual(1051);
+      expect(pickerSize.h).toBeGreaterThanOrEqual(340);
+      expect(pickerSize.h).toBeLessThanOrEqual(650);
     } finally {
       window.google = originalGoogle;
       clearAllGoogleAuthData();

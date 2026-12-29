@@ -1433,7 +1433,6 @@ const TutorDashApp = () => {
             isSetupOpen={isSetupOpen}
             hasActiveDashboard={!isDriveAuthRequired && data.length > 0}
             isDriveAuthLocked={isDriveAuthRequired}
-            justSignedOut={isSignedOutLock && !googleAuth.isConnected}
             hideConnectedAuthInBar={true}
             onEnterSetup={openCardsSetup}
             onBackToLogin={() => {
