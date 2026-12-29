@@ -17,6 +17,7 @@ const Header = ({
   onOpenSettings, onOpenLinksModal, showStickyName,
   hasLgpdConsent = true,
   showActions = true,
+  showPeriodSelector = true,
   privacyMode = false,
   onTogglePrivacyMode,
   sharedComputerMode = false,
@@ -46,7 +47,7 @@ const Header = ({
             </div>
 
             {/* Seletor de Períodos / Ambientes Isolados */}
-            {hasLgpdConsent && profiles && (visibleProfiles.length > 0 || profileKeys.length > 0) && (
+            {hasLgpdConsent && showPeriodSelector && profiles && (visibleProfiles.length > 0 || profileKeys.length > 0) && (
               <div className="flex items-center bg-slate-100 p-1 rounded-2xl gap-1 border border-slate-200/80 shadow-sm ml-1 sm:ml-2">
                 {visibleProfiles.map(nome => {
                   const isActive = activeProfile === nome;
