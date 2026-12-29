@@ -553,19 +553,13 @@ export const openGoogleDrivePicker = async ({
         return view;
       };
 
-      // Aba 1 (padrão ao abrir): Compartilhados comigo (pastas e planilhas enviadas pela escola)
+      // Aba 1 (padrão ao abrir): Compartilhados comigo / Drives compartilhados
       const sharedWithMeView = buildDocsView({
         ownedByMe: false,
         enableDrives: true,
         label: 'Compartilhados comigo',
       });
-      // Aba 2: Busca ampla em todo o Drive (compartilhados, Drives de equipe e próprios)
-      const allDriveView = buildDocsView({
-        ownedByMe: null,
-        enableDrives: true,
-        label: 'Todo o Drive',
-      });
-      // Aba 3: Meu Drive (sem enableDrives para não retornar lista vazia)
+      // Aba 2: Meu Drive (sem enableDrives para não retornar lista vazia nem duplicar Drives compartilhados)
       const myDriveView = buildDocsView({
         ownedByMe: true,
         enableDrives: false,
@@ -587,7 +581,6 @@ export const openGoogleDrivePicker = async ({
         .setDeveloperKey(apiKey)
         .setAppId(appId)
         .addView(sharedWithMeView)
-        .addView(allDriveView)
         .addView(myDriveView);
 
       if (typeof builder.setSize === 'function') {
