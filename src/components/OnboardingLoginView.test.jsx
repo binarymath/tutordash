@@ -324,6 +324,10 @@ describe('OnboardingLoginView — Estágio 3 (Cards com "+" no topo)', () => {
     const quickLinksCard = screen.getByRole('button', { name: /adicionar links rápidos/i });
     fireEvent.click(quickLinksCard);
 
+    // Painel de edição de Links Rápidos deve aparecer ABAIXO dos cards adicionais no DOM
+    const quickLinksPanel = screen.getByRole('region', { name: /configurar links rápidos/i });
+    expect(quickLinksCard.compareDocumentPosition(quickLinksPanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
     fireEvent.change(screen.getByPlaceholderText(/ex: drive 6º ano/i), {
       target: { value: 'Drive 7º Ano' },
     });
@@ -568,5 +572,138 @@ describe('OnboardingLoginView — Estágio 3 (Cards com "+" no topo)', () => {
     // Botão principal muda para "Atualizar Painel"
     fireEvent.click(screen.getByRole('button', { name: /atualizar painel/i }));
     expect(onLoad).toHaveBeenCalledTimes(1);
+  });
+
+  it('seleciona todos os 4 arquivos de uma vez no Google Picker e identifica cada card automaticamente sem abrir o painel', async () => {
+    setCustomGoogleClientId('1234567890-abc.apps.googleusercontent.com');
+    setCustomGoogleApiKey('AIzaPickerKey');
+
+    const saveProfile = vi.fn();
+    const onLoad = vi.fn();
+    const enabledFeatures = [];
+    const originalGoogle = window.google;
+
+    class FakeDocsView {
+      setIncludeFolders() { return this; }
+      setSelectFolderEnabled() { return this; }
+      setMimeTypes() { return this; }
+      setOwnedByMe() { return this; }
+      setEnableDrives() { return this; }
+      setMode() { return this; }
+      setLabel() { return this; }
+      setQuery() { return this; }
+    }
+
+    class FakePickerBuilder {
+      setTitle() { return this; }
+      setLocale() { return this; }
+      setOAuthToken() { return this; }
+      setDeveloperKey() { return this; }
+      setAppId() { return this; }
+      setOrigin() { return this; }
+      setSize() { return this; }
+      addView() { return this; }
+      enableFeature(f) { enabledFeatures.push(f); return this; }
+      setCallback(cb) { this.cb = cb; return this; }
+      build() {
+        return {
+          setVisible: () => {
+            this.cb({
+              action: 'picked',
+              docs: [
+                {
+                  id: 'ID_CONSELHO',
+                  name: 'TutorDash - Conselho de Classe - Ensino Médio',
+                  mimeType: 'application/vnd.google-apps.spreadsheet',
+                },
+                {
+                  id: 'ID_PROVA',
+                  name: 'TutorDash - Prova Paulista -EM',
+                  mimeType: 'application/vnd.google-apps.spreadsheet',
+                },
+                {
+                  id: 'ID_FORM',
+                  name: 'Tutordash - Anotações - Ensino Médio',
+                  url: 'https://docs.google.com/forms/d/ID_FORM/edit',
+                  mimeType: 'application/vnd.google-apps.form',
+                },
+                {
+                  id: 'ID_TUTORIA',
+                  name: 'TutorDash - Acompanhamento Tutoria - Ensino Médio',
+                  mimeType: 'application/vnd.google-apps.spreadsheet',
+                },
+              ],
+            });
+          },
+        };
+      }
+    }
+
+    window.google = {
+      picker: {
+        ViewId: { DOCS: 'docs', SPREADSHEETS: 'spreadsheets' },
+        DocsViewMode: { LIST: 'list' },
+        Feature: {
+          SUPPORT_DRIVES: 'support_drives',
+          MULTISELECT_ENABLED: 'multiselect_enabled',
+        },
+        Response: { ACTION: 'action', DOCUMENTS: 'docs' },
+        Action: { PICKED: 'picked', CANCEL: 'cancel' },
+        Document: { ID: 'id', NAME: 'name', URL: 'url', MIME_TYPE: 'mimeType' },
+        DocsView: FakeDocsView,
+        PickerBuilder: FakePickerBuilder,
+      },
+    };
+
+    try {
+      act(() => {
+        __setGoogleAuthForTests({
+          accessToken: 'tok-multi',
+          email: 'gestor@escola.sp.gov.br',
+          expiresAt: Date.now() + 3600_000,
+        });
+      });
+
+      render(
+        <OnboardingLoginView
+          {...defaultProps}
+          hasLgpdConsent={true}
+          isSetupOpen={true}
+          saveProfile={saveProfile}
+          onLoad={onLoad}
+        />
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /selecionar arquivos do drive/i }));
+
+      await waitFor(() => {
+        expect(screen.getByText('4/4 conectados')).toBeInTheDocument();
+      });
+
+      expect(enabledFeatures).toContain('multiselect_enabled');
+      expect(screen.getByText('TutorDash - Acompanhamento Tutoria - Ensino Médio')).toBeInTheDocument();
+      expect(screen.getByText('TutorDash - Conselho de Classe - Ensino Médio')).toBeInTheDocument();
+      expect(screen.getByText('TutorDash - Prova Paulista -EM')).toBeInTheDocument();
+      expect(screen.getByText('Tutordash - Anotações - Ensino Médio')).toBeInTheDocument();
+      expect(screen.getByText(/4 arquivos identificados automaticamente nos cards/i)).toBeInTheDocument();
+
+      // Não abre o painel automaticamente
+      expect(onLoad).not.toHaveBeenCalled();
+
+      // Só abre ao clicar em Abrir Painel
+      fireEvent.click(screen.getByRole('button', { name: /abrir painel/i }));
+      expect(onLoad).toHaveBeenCalledTimes(1);
+      expect(onLoad).toHaveBeenCalledWith(
+        expect.objectContaining({
+          studentsUrl: 'https://docs.google.com/spreadsheets/d/ID_TUTORIA/edit',
+          conceitoUrl: 'https://docs.google.com/spreadsheets/d/ID_CONSELHO/edit',
+          provaUrl: 'https://docs.google.com/spreadsheets/d/ID_PROVA/edit',
+          formLink: 'https://docs.google.com/forms/d/ID_FORM/edit',
+        })
+      );
+    } finally {
+      window.google = originalGoogle;
+      clearGoogleAuthSession();
+    }
   });
 });

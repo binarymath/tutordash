@@ -479,6 +479,7 @@ export const openGoogleDrivePicker = async ({
   title = 'Selecionar planilha do Google Drive',
   query = '',
   fileType = 'sheet',
+  multiSelect = false,
 } = {}) => {
   const clientId = getGoogleClientId();
   const apiKey = getGoogleApiKey();
@@ -595,37 +596,61 @@ export const openGoogleDrivePicker = async ({
         builder.enableFeature(pickerApi.Feature.SUPPORT_DRIVES);
       }
 
+      if (multiSelect && pickerApi.Feature?.MULTISELECT_ENABLED && typeof builder.enableFeature === 'function') {
+        builder.enableFeature(pickerApi.Feature.MULTISELECT_ENABLED);
+      }
+
+      const mapPickedDocument = (doc) => {
+        const mimeType = doc[pickerApi.Document.MIME_TYPE] || '';
+        const fileId = doc[pickerApi.Document.ID];
+        const fileName = doc[pickerApi.Document.NAME] || '';
+        const isForm = mimeType === 'application/vnd.google-apps.form' || fileType === 'form';
+        const fallbackUrl = isForm
+          ? `https://docs.google.com/forms/d/${fileId}/viewform`
+          : `https://docs.google.com/spreadsheets/d/${fileId}/edit`;
+        const fileUrl = doc[pickerApi.Document.URL] || fallbackUrl;
+        return {
+          id: fileId,
+          name: fileName,
+          mimeType,
+          url: isForm ? fileUrl : `https://docs.google.com/spreadsheets/d/${fileId}/edit`,
+          rawUrl: fileUrl,
+        };
+      };
+
       const picker = builder
         .setCallback((data) => {
           const action = data?.[pickerApi.Response.ACTION];
           if (action === pickerApi.Action.PICKED) {
-            const doc = data?.[pickerApi.Response.DOCUMENTS]?.[0];
-            if (!doc) {
-              resolve(null);
+            const docs = data?.[pickerApi.Response.DOCUMENTS] || [];
+            if (docs.length === 0) {
+              resolve(multiSelect ? [] : null);
               return;
             }
+
+            if (multiSelect) {
+              const validFiles = docs
+                .filter((doc) => (doc[pickerApi.Document.MIME_TYPE] || '') !== 'application/vnd.google-apps.folder')
+                .map(mapPickedDocument);
+
+              if (validFiles.length === 0) {
+                reject(new Error('Selecione os arquivos dentro da pasta (não apenas a pasta).'));
+                return;
+              }
+              resolve(validFiles);
+              return;
+            }
+
+            const doc = docs[0];
             const mimeType = doc[pickerApi.Document.MIME_TYPE] || '';
             if (mimeType === 'application/vnd.google-apps.folder') {
               const targetLabel = fileType === 'form' ? 'o formulário' : 'a planilha';
               reject(new Error(`Selecione ${targetLabel} dentro da pasta (não a pasta em si).`));
               return;
             }
-            const fileId = doc[pickerApi.Document.ID];
-            const fileName = doc[pickerApi.Document.NAME] || '';
-            const isForm = mimeType === 'application/vnd.google-apps.form' || fileType === 'form';
-            const fallbackUrl = isForm
-              ? `https://docs.google.com/forms/d/${fileId}/viewform`
-              : `https://docs.google.com/spreadsheets/d/${fileId}/edit`;
-            const fileUrl = doc[pickerApi.Document.URL] || fallbackUrl;
-            resolve({
-              id: fileId,
-              name: fileName,
-              mimeType,
-              url: isForm ? fileUrl : `https://docs.google.com/spreadsheets/d/${fileId}/edit`,
-              rawUrl: fileUrl,
-            });
+            resolve(mapPickedDocument(doc));
           } else if (action === pickerApi.Action.CANCEL) {
-            resolve(null);
+            resolve(multiSelect ? [] : null);
           }
         })
         .build();
