@@ -298,7 +298,7 @@ const OnboardingLoginView = ({
       const effectiveQuery = fieldLooksLikeSearchName ? currentVal : '';
 
       const picked = await openGoogleDrivePicker({
-        title: `Selecionar ${label} (Compartilhados comigo)`,
+        title: `Selecionar ${label}`,
         query: effectiveQuery,
         fileType,
       });
