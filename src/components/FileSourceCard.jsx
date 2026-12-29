@@ -19,40 +19,40 @@ const ACCENT_STYLES = {
     emptyBorder: 'border-slate-300/90 hover:border-amber-400 hover:bg-amber-50/30',
     plusBg: 'bg-amber-50 text-amber-600 border-amber-200/80 group-hover:bg-amber-500 group-hover:text-white group-hover:border-amber-500',
     badge: 'bg-amber-100/80 text-amber-800 border-amber-200',
-    connectedBorder: 'border-emerald-300 bg-gradient-to-b from-emerald-50/40 via-white to-white',
-    connectedIcon: 'bg-emerald-100 text-emerald-600 border-emerald-200',
+    connectedBorder: 'border-blue-300 bg-gradient-to-b from-blue-50/40 via-white to-white',
+    connectedIcon: 'bg-blue-100 text-blue-600 border-blue-200',
     selectedRing: 'ring-2 ring-amber-500 border-amber-500 shadow-md',
   },
   indigo: {
     emptyBorder: 'border-slate-300/90 hover:border-indigo-400 hover:bg-indigo-50/30',
     plusBg: 'bg-indigo-50 text-indigo-600 border-indigo-200/80 group-hover:bg-indigo-600 group-hover:text-white group-hover:border-indigo-600',
     badge: 'bg-indigo-100/80 text-indigo-700 border-indigo-200',
-    connectedBorder: 'border-emerald-300 bg-gradient-to-b from-emerald-50/40 via-white to-white',
-    connectedIcon: 'bg-emerald-100 text-emerald-600 border-emerald-200',
+    connectedBorder: 'border-indigo-300 bg-gradient-to-b from-indigo-50/40 via-white to-white',
+    connectedIcon: 'bg-indigo-100 text-indigo-600 border-indigo-200',
     selectedRing: 'ring-2 ring-indigo-500 border-indigo-500 shadow-md',
   },
-  emerald: {
-    emptyBorder: 'border-slate-300/90 hover:border-emerald-400 hover:bg-emerald-50/30',
-    plusBg: 'bg-emerald-50 text-emerald-600 border-emerald-200/80 group-hover:bg-emerald-600 group-hover:text-white group-hover:border-emerald-600',
-    badge: 'bg-slate-100 text-slate-600 border-slate-200',
-    connectedBorder: 'border-emerald-300 bg-gradient-to-b from-emerald-50/40 via-white to-white',
-    connectedIcon: 'bg-emerald-100 text-emerald-600 border-emerald-200',
-    selectedRing: 'ring-2 ring-emerald-500 border-emerald-500 shadow-md',
+  navy: {
+    emptyBorder: 'border-slate-300/90 hover:border-blue-700 hover:bg-blue-50/40',
+    plusBg: 'bg-blue-100/70 text-blue-800 border-blue-200 group-hover:bg-blue-800 group-hover:text-white group-hover:border-blue-800',
+    badge: 'bg-blue-100/70 text-blue-800 border-blue-200',
+    connectedBorder: 'border-blue-300 bg-gradient-to-b from-blue-50/50 via-white to-white',
+    connectedIcon: 'bg-blue-100 text-blue-700 border-blue-200',
+    selectedRing: 'ring-2 ring-blue-700 border-blue-700 shadow-md',
   },
   sky: {
     emptyBorder: 'border-slate-300/90 hover:border-sky-400 hover:bg-sky-50/30',
     plusBg: 'bg-sky-50 text-sky-600 border-sky-200/80 group-hover:bg-sky-600 group-hover:text-white group-hover:border-sky-600',
     badge: 'bg-sky-100/80 text-sky-700 border-sky-200',
-    connectedBorder: 'border-emerald-300 bg-gradient-to-b from-emerald-50/40 via-white to-white',
-    connectedIcon: 'bg-emerald-100 text-emerald-600 border-emerald-200',
+    connectedBorder: 'border-sky-300 bg-gradient-to-b from-sky-50/50 via-white to-white',
+    connectedIcon: 'bg-sky-100 text-sky-600 border-sky-200',
     selectedRing: 'ring-2 ring-sky-500 border-sky-500 shadow-md',
   },
   violet: {
     emptyBorder: 'border-slate-300/90 hover:border-violet-400 hover:bg-violet-50/30',
     plusBg: 'bg-violet-50 text-violet-600 border-violet-200/80 group-hover:bg-violet-600 group-hover:text-white group-hover:border-violet-600',
     badge: 'bg-violet-100/80 text-violet-700 border-violet-200',
-    connectedBorder: 'border-emerald-300 bg-gradient-to-b from-emerald-50/40 via-white to-white',
-    connectedIcon: 'bg-emerald-100 text-emerald-600 border-emerald-200',
+    connectedBorder: 'border-indigo-300 bg-gradient-to-b from-indigo-50/40 via-white to-white',
+    connectedIcon: 'bg-indigo-100 text-indigo-600 border-indigo-200',
     selectedRing: 'ring-2 ring-violet-500 border-violet-500 shadow-md',
   },
 };
@@ -113,11 +113,11 @@ const FileSourceCard = ({
             isInvalid
               ? 'bg-rose-100 text-rose-700 border-rose-200'
               : isValid
-              ? 'bg-emerald-100/90 text-emerald-700 border-emerald-200'
+              ? 'bg-blue-100/90 text-blue-700 border-blue-200'
               : accent.badge
           }`}
         >
-          {isValid && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />}
+          {isValid && <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0" />}
           {isInvalid ? 'Revisar' : isValid ? 'Ativo' : source.badge}
         </span>
 
@@ -178,7 +178,7 @@ const FileSourceCard = ({
           {isValid ? (
             <div className="mt-0.5 space-y-0.5">
               <p
-                className="text-[11px] font-semibold text-emerald-700 truncate"
+                className="text-[11px] font-semibold text-blue-700 truncate"
                 title={fileName ? `${fileName} (${value})` : value || friendlyLabel}
               >
                 {friendlyLabel}
@@ -218,12 +218,12 @@ const FileSourceCard = ({
                 e.stopPropagation();
                 onPickDrive();
               }}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/90 transition-colors cursor-pointer disabled:opacity-60"
+              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200/90 transition-colors cursor-pointer disabled:opacity-60"
             >
               {isPickingDrive ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-700" />
               ) : (
-                <FolderOpen className="w-3.5 h-3.5 text-emerald-700" />
+                <FolderOpen className="w-3.5 h-3.5 text-sky-700" />
               )}
               <span>
                 {isPickingDrive

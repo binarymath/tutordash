@@ -1431,9 +1431,9 @@ const Dashboard = ({
               {/* Card 5: Avaliações (Aguardando 1º Bimestre) */}
               <div className="bg-gradient-to-b from-slate-50/80 to-white rounded-2xl p-5 border border-dashed border-slate-300 shadow-sm text-center flex flex-col items-center justify-center">
                 <div className="flex items-center justify-center gap-1.5 mb-2 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
-                  <Clock className="w-3.5 h-3.5 text-emerald-600" />
+                  <Clock className="w-3.5 h-3.5 text-sky-600" />
                   <span>Avaliações</span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200/70 ml-1">
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200/70 ml-1">
                     1º Bi
                   </span>
                 </div>
@@ -1617,8 +1617,8 @@ const Dashboard = ({
               
               {isInicioAno ? (
                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-transparent text-emerald-800 border border-emerald-200/70">
-                    <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-transparent text-blue-800 border border-blue-200/70">
+                    <UserCheck className="w-3.5 h-3.5 text-blue-600" />
                     <span>Visão de Tutoria e Acompanhamento Inicial</span>
                   </span>
                 </div>
@@ -2043,7 +2043,7 @@ const Dashboard = ({
                           <td className="px-6 py-3.5 whitespace-nowrap text-center border-b border-slate-200/70">
                             <span className={`inline-block text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-lg border ${
                               isStudentActive(student.situacao)
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                ? 'bg-sky-50 text-sky-700 border-sky-200'
                                 : 'bg-rose-50 text-rose-700 border-rose-200'
                             }`}>
                               {student.situacao || 'Ativo'}

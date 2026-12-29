@@ -520,7 +520,7 @@ const OnboardingLoginView = ({
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs hover:shadow-sm transition-shadow space-y-2">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center">
+            <div className="w-10 h-10 rounded-xl bg-sky-50 border border-sky-100 text-sky-600 flex items-center justify-center">
               <BookOpen className="w-5 h-5" />
             </div>
             <h3 className="text-sm font-black text-slate-900">Apoio à Tutoria</h3>
@@ -594,13 +594,13 @@ const OnboardingLoginView = ({
                 <span
                   className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
                     isCoreReady
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      ? 'bg-blue-50 text-blue-700 border-blue-200'
                       : 'bg-amber-50 text-amber-700 border-amber-200'
                   }`}
                 >
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
-                      isCoreReady ? 'bg-emerald-500' : 'bg-amber-500'
+                      isCoreReady ? 'bg-blue-600' : 'bg-amber-500'
                     }`}
                   />
                   {isCoreReady ? (hasActiveDashboard ? 'Base ativa' : 'Base pronta') : 'Base obrigatória pendente'}
@@ -620,9 +620,9 @@ const OnboardingLoginView = ({
           {/* Ação Compacta do Google Drive (Planilhas Privadas) */}
           <div className="flex items-center gap-2 flex-wrap shrink-0">
             {googleAuth.isConnected ? (
-              <div className="inline-flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-                <span className="text-xs font-bold text-emerald-800 max-w-[200px] truncate">
+              <div className="inline-flex items-center gap-2 bg-sky-50 border border-sky-200 rounded-xl px-3 py-1.5">
+                <span className="w-2 h-2 rounded-full bg-sky-500 shrink-0" />
+                <span className="text-xs font-bold text-sky-900 max-w-[200px] truncate">
                   {googleAuth.email || 'Google Drive conectado'}
                 </span>
                 <button
@@ -678,7 +678,7 @@ const OnboardingLoginView = ({
                       !googleAuth.hasApiKey
                         ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
                         : googleAuth.scopeMode === 'drive.file'
-                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                        ? 'bg-sky-100 text-sky-800 border-sky-300'
                         : 'bg-white text-slate-600 border-slate-200'
                     }`}
                   >
@@ -849,8 +849,8 @@ const OnboardingLoginView = ({
 
       {/* Aviso de planilha unificada (quando detectada automaticamente) */}
       {isUnifiedSheet && (
-        <div className="rounded-2xl bg-emerald-50/80 border border-emerald-200 px-4 py-2.5 flex items-center gap-2.5 text-xs font-semibold text-emerald-800 animate-fade-in-up">
-          <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+        <div className="rounded-2xl bg-sky-50/80 border border-sky-200 px-4 py-2.5 flex items-center gap-2.5 text-xs font-semibold text-sky-900 animate-fade-in-up">
+          <Sparkles className="w-4 h-4 text-sky-600 shrink-0" />
           <span>
             Planilha unificada detectada na Tutoria: turmas, tutores e anotações já estão integrados em um único arquivo.
           </span>
@@ -990,12 +990,12 @@ const OnboardingLoginView = ({
                       )
                     }
                     disabled={pickingField === selectedSourceMeta.key}
-                    className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 hover:border-emerald-300 shadow-2xs transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                    className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-bold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 hover:border-sky-300 shadow-2xs transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap"
                   >
                     {pickingField === selectedSourceMeta.key ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-emerald-700" />
+                      <Loader2 className="w-4 h-4 animate-spin text-sky-700" />
                     ) : (
-                      <FolderOpen className="w-4 h-4 text-emerald-700" />
+                      <FolderOpen className="w-4 h-4 text-sky-700" />
                     )}
                     <span>
                       {pickingField === selectedSourceMeta.key
@@ -1038,7 +1038,7 @@ const OnboardingLoginView = ({
                     }`}
                   />
                   {selectedValidation.status === 'valid' && (
-                    <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-emerald-50 text-emerald-600">
+                    <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-blue-50 text-blue-600">
                       <CheckCircle2 className="w-4 h-4" />
                     </div>
                   )}
@@ -1061,8 +1061,8 @@ const OnboardingLoginView = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="min-w-0">
                   {localConfig.sheetLabels?.[selectedSourceMeta.key] && (
-                    <p className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1.5">
-                      <FolderOpen className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
+                    <p className="text-[11px] text-sky-700 font-semibold flex items-center gap-1.5">
+                      <FolderOpen className="w-3.5 h-3.5 shrink-0 text-sky-600" />
                       <span className="truncate">
                         {selectedSourceMeta.type === 'form' ? 'Formulário vinculado' : 'Planilha vinculada'}:{' '}
                         {localConfig.sheetLabels[selectedSourceMeta.key]}
@@ -1070,8 +1070,8 @@ const OnboardingLoginView = ({
                     </p>
                   )}
                   {selectedValidation.status === 'valid' && !localConfig.sheetLabels?.[selectedSourceMeta.key] && (
-                    <p className="text-[11px] text-emerald-700 font-medium flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
+                    <p className="text-[11px] text-blue-700 font-medium flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-blue-600" />
                       <span>{selectedValidation.message}</span>
                     </p>
                   )}

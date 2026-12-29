@@ -192,7 +192,7 @@ const LinksModal = ({
                     type="button"
                     onClick={() => handlePickSheet('disciplina', 'Descritores Prova Paulista')}
                     disabled={pickingField === 'disciplina'}
-                    className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
                   >
                     <FolderOpen className="w-3 h-3" />
                     {pickingField === 'disciplina' ? 'Abrindo...' : 'Selecionar do Drive'}
@@ -249,7 +249,7 @@ const LinksModal = ({
                     type="button"
                     onClick={() => handlePickSheet('itinerario', 'Itinerário Digital')}
                     disabled={pickingField === 'itinerario'}
-                    className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 px-2 py-0.5 rounded-full transition-colors cursor-pointer"
                   >
                     <FolderOpen className="w-3 h-3" />
                     {pickingField === 'itinerario' ? 'Abrindo...' : 'Selecionar do Drive'}

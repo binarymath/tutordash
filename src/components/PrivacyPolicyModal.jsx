@@ -63,7 +63,7 @@ export const PrivacyPolicyContent = () => {
 
         <div>
           <h4 className="font-bold text-slate-800 text-sm mb-1.5 flex items-center gap-2">
-            <Lock className="w-4 h-4 text-emerald-600" />
+            <Lock className="w-4 h-4 text-sky-600" />
             3. Google OAuth 2.0, Escopo Mínimo e Proxy sem Cache
           </h4>
           <ul className="text-xs text-slate-600 list-disc pl-4 space-y-1.5">
@@ -153,7 +153,7 @@ export const PrivacyPolicyContent = () => {
               href="https://wa.me/5515991497579"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 bg-[#25D366] hover:bg-[#20bd5a] text-white px-3.5 py-1.5 rounded-xl font-bold text-xs transition-all shadow-xs cursor-pointer"
+              className="inline-flex items-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white px-3.5 py-1.5 rounded-xl font-bold text-xs transition-all shadow-xs cursor-pointer"
             >
               Suporte via WhatsApp
             </a>

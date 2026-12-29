@@ -29,7 +29,7 @@ export default {
         accent: {
           gold: '#FFB74D',
           red: '#EF5350',
-          green: '#66BB6A',
+          sky: '#0284C7',
           blue: '#42A5F5',
         }
       },
