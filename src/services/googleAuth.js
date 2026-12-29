@@ -473,11 +473,12 @@ export const signInWithGoogle = ({ prompt, scopeMode } = {}) => {
 };
 
 // Abre o seletor oficial do Google Drive (Google Picker) diretamente em
-// "Compartilhados comigo", exibindo pastas e planilhas com busca facilitada
-// para autorizar exclusivamente o arquivo escolhido (escopo mínimo drive.file — LGPD).
+// "Compartilhados comigo", exibindo pastas e planilhas ou formulários com busca
+// facilitada para autorizar exclusivamente o arquivo escolhido (escopo mínimo drive.file — LGPD).
 export const openGoogleDrivePicker = async ({
   title = 'Selecionar planilha do Google Drive',
   query = '',
+  fileType = 'sheet',
 } = {}) => {
   const clientId = getGoogleClientId();
   const apiKey = getGoogleApiKey();
@@ -504,20 +505,34 @@ export const openGoogleDrivePicker = async ({
 
   return new Promise((resolve, reject) => {
     try {
-      // Inclui pastas + planilhas para permitir buscar e navegar por pastas compartilhadas da escola
-      const folderAndSheetMimeTypes = [
-        'application/vnd.google-apps.folder',
-        'application/vnd.google-apps.spreadsheet',
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        'text/csv',
-      ].join(',');
+      // Inclui pastas + arquivos do tipo solicitado para permitir navegar por pastas compartilhadas da escola
+      const allowedMimeTypes =
+        fileType === 'form'
+          ? [
+              'application/vnd.google-apps.folder',
+              'application/vnd.google-apps.form',
+            ].join(',')
+          : fileType === 'any'
+          ? [
+              'application/vnd.google-apps.folder',
+              'application/vnd.google-apps.spreadsheet',
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              'text/csv',
+              'application/vnd.google-apps.form',
+            ].join(',')
+          : [
+              'application/vnd.google-apps.folder',
+              'application/vnd.google-apps.spreadsheet',
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              'text/csv',
+            ].join(',');
 
       const buildDocsView = ({ ownedByMe = null, enableDrives = false, label = '' } = {}) => {
         const viewId = pickerApi.ViewId?.DOCS || pickerApi.ViewId?.SPREADSHEETS;
         const view = new pickerApi.DocsView(viewId)
           .setIncludeFolders(true)
           .setSelectFolderEnabled(false)
-          .setMimeTypes(folderAndSheetMimeTypes);
+          .setMimeTypes(allowedMimeTypes);
 
         if (ownedByMe !== null && typeof view.setOwnedByMe === 'function') {
           view.setOwnedByMe(ownedByMe);
@@ -587,16 +602,22 @@ export const openGoogleDrivePicker = async ({
             }
             const mimeType = doc[pickerApi.Document.MIME_TYPE] || '';
             if (mimeType === 'application/vnd.google-apps.folder') {
-              reject(new Error('Selecione a planilha dentro da pasta (não a pasta em si).'));
+              const targetLabel = fileType === 'form' ? 'o formulário' : 'a planilha';
+              reject(new Error(`Selecione ${targetLabel} dentro da pasta (não a pasta em si).`));
               return;
             }
             const fileId = doc[pickerApi.Document.ID];
             const fileName = doc[pickerApi.Document.NAME] || '';
-            const fileUrl = doc[pickerApi.Document.URL] || `https://docs.google.com/spreadsheets/d/${fileId}/edit`;
+            const isForm = mimeType === 'application/vnd.google-apps.form' || fileType === 'form';
+            const fallbackUrl = isForm
+              ? `https://docs.google.com/forms/d/${fileId}/viewform`
+              : `https://docs.google.com/spreadsheets/d/${fileId}/edit`;
+            const fileUrl = doc[pickerApi.Document.URL] || fallbackUrl;
             resolve({
               id: fileId,
               name: fileName,
-              url: `https://docs.google.com/spreadsheets/d/${fileId}/edit`,
+              mimeType,
+              url: isForm ? fileUrl : `https://docs.google.com/spreadsheets/d/${fileId}/edit`,
               rawUrl: fileUrl,
             });
           } else if (action === pickerApi.Action.CANCEL) {

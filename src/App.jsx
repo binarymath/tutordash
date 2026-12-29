@@ -260,6 +260,7 @@ const TutorDashApp = () => {
     }
     setHasLgpdConsent(false);
     setIsSetupOpen(false);
+    setIsLaunchingSetup(false);
     setSharedComputerModeState(false);
     setPrivacyMode(false);
     setShowSettings(false);
@@ -267,6 +268,7 @@ const TutorDashApp = () => {
   }, [queryClient]);
 
   const [isSetupOpen,           setIsSetupOpen]           = useState(false);
+  const [isLaunchingSetup,      setIsLaunchingSetup]      = useState(false);
   const [showSettings,          setShowSettings]          = useState(false);
   const [showLinksModal,         setShowLinksModal]        = useState(false);
   const [filterMode,            setFilterMode]            = useState('tutor');
@@ -300,16 +302,19 @@ const TutorDashApp = () => {
   }, []);
 
   // ── Dados (TanStack Query) ─────────────────────────────────
-  // Apenas passa as URLs para os hooks se o usuário já tiver dado o consentimento da LGPD
-  const safeStudentsUrl   = hasLgpdConsent ? config.studentsUrl : '';
-  const safeNotesUrl      = hasLgpdConsent ? config.notesUrl : '';
+  // Apenas passa as URLs para os hooks após o aceite LGPD e fora do modo de
+  // montagem de cards "+" (enquanto o usuário ainda está escolhendo arquivos,
+  // só carrega/abre o painel quando ele apertar "Abrir Painel").
+  const canLoadQueries    = hasLgpdConsent && (!isSetupOpen || isLaunchingSetup);
+  const safeStudentsUrl   = canLoadQueries ? config.studentsUrl : '';
+  const safeNotesUrl      = canLoadQueries ? config.notesUrl : '';
   const effectiveNotesUrl = (safeNotesUrl && safeNotesUrl.trim() !== safeStudentsUrl.trim())
     ? safeNotesUrl
     : '';
-  const safeProvaUrl      = hasLgpdConsent ? config.provaUrl : '';
-  const safeConceitoUrl   = hasLgpdConsent ? config.conceitoUrl : '';
-  const safeDisciplinaUrl = hasLgpdConsent ? (config.disciplinaUrl || '') : '';
-  const safeItinerarioUrl = hasLgpdConsent ? (config.itinerarioUrl || '') : '';
+  const safeProvaUrl      = canLoadQueries ? config.provaUrl : '';
+  const safeConceitoUrl   = canLoadQueries ? config.conceitoUrl : '';
+  const safeDisciplinaUrl = canLoadQueries ? (config.disciplinaUrl || '') : '';
+  const safeItinerarioUrl = canLoadQueries ? (config.itinerarioUrl || '') : '';
 
   const { data: dataRaw = [], isLoading: isLoadingStudents, isFetching: isFetchingStudents, error: errorStudents } = useStudents(safeStudentsUrl);
   const { data: annotationsFromUrl = [], isLoading: isLoadingNotes, isFetching: isFetchingNotes, error: errorNotes } = useNotes(effectiveNotesUrl);
@@ -532,6 +537,13 @@ const TutorDashApp = () => {
   const [isConnectingGoogleToast, setIsConnectingGoogleToast] = useState(false);
   const [googleAuth, setGoogleAuth] = useState(() => getGoogleAuthState());
 
+  const isSetupOpenRef = useRef(isSetupOpen);
+  const isLaunchingSetupRef = useRef(isLaunchingSetup);
+  useEffect(() => {
+    isSetupOpenRef.current = isSetupOpen;
+    isLaunchingSetupRef.current = isLaunchingSetup;
+  }, [isSetupOpen, isLaunchingSetup]);
+
   useEffect(() => {
     // Carrega o SDK do Google Identity Services apenas após o aceite LGPD
     if (hasLgpdConsent) {
@@ -541,8 +553,12 @@ const TutorDashApp = () => {
       setGoogleAuth(nextState);
       if (nextState.isConnected) {
         setManualError(null);
-        queryClient.resetQueries();
-        queryClient.refetchQueries({ type: 'active' });
+        // Se o usuário está na tela de seleção de arquivos (cards "+"), não dispara
+        // carregamento automático nem abre o painel — aguarda o clique em "Abrir Painel".
+        if (!isSetupOpenRef.current || isLaunchingSetupRef.current) {
+          queryClient.resetQueries();
+          queryClient.refetchQueries({ type: 'active' });
+        }
       }
     });
   }, [queryClient, hasLgpdConsent]);
@@ -632,8 +648,21 @@ const TutorDashApp = () => {
   useEffect(() => {
     if (hasLgpdConsent && data.length === 0 && error) {
       setIsSetupOpen(true);
+      setIsLaunchingSetup(false);
     }
   }, [hasLgpdConsent, data.length, error]);
+
+  // Só fecha a tela de seleção de cards ("+") e abre o Dashboard depois que o usuário
+  // clicou explicitamente em "Abrir Painel" e a base foi carregada com sucesso.
+  useEffect(() => {
+    if (!isLaunchingSetup) return;
+    if (data.length > 0 && !isLoadingStudents && !isFetchingStudents) {
+      setIsSetupOpen(false);
+      setIsLaunchingSetup(false);
+    } else if (error) {
+      setIsLaunchingSetup(false);
+    }
+  }, [isLaunchingSetup, data.length, isLoadingStudents, isFetchingStudents, error]);
 
   const loadAllData = async (silent = false, overrideConfig = null) => {
     const targetStudentsUrl = (overrideConfig?.studentsUrl ?? config.studentsUrl ?? '').trim();
@@ -1327,7 +1356,7 @@ const TutorDashApp = () => {
         nextStudent={nextStudent}
         setSelectedStudent={setSelectedStudent}
         isSyncing={isSyncing}
-        onRefresh={data.length > 0 ? () => loadAllData(true) : null}
+        onRefresh={!isSetupOpen && data.length > 0 ? () => loadAllData(true) : null}
         config={config}
         activeProfile={activeProfile}
         profiles={multiConfig.profiles}
@@ -1335,13 +1364,14 @@ const TutorDashApp = () => {
         onRenameProfile={renameProfile}
         onCreateProfile={(novoNome) => {
           changeProfile(novoNome);
+          setIsLaunchingSetup(false);
           setIsSetupOpen(true);
         }}
         onOpenSettings={() => setShowSettings(true)}
         onOpenLinksModal={() => setShowLinksModal(true)}
         showStickyName={showStickyName}
-        showActions={hasLgpdConsent && data.length > 0}
-        showPeriodSelector={hasLgpdConsent && data.length > 0}
+        showActions={hasLgpdConsent && !isSetupOpen && data.length > 0}
+        showPeriodSelector={hasLgpdConsent && !isSetupOpen && data.length > 0}
         hasLgpdConsent={hasLgpdConsent}
         privacyMode={privacyMode}
         onTogglePrivacyMode={handleTogglePrivacyMode}
@@ -1373,20 +1403,29 @@ const TutorDashApp = () => {
       )}
 
       <main className={`w-full ${selectedTurma ? 'px-2 sm:px-4 lg:px-6 py-4' : 'px-4 sm:px-6 lg:px-8 xl:px-10 2xl:px-12 py-6'}`}>
-        {!hasLgpdConsent || data.length === 0 ? (
+        {!hasLgpdConsent || isSetupOpen || data.length === 0 ? (
           <OnboardingLoginView
             hasLgpdConsent={hasLgpdConsent}
             isSetupOpen={isSetupOpen}
-            onEnterSetup={() => setIsSetupOpen(true)}
-            onBackToLogin={() => setIsSetupOpen(false)}
+            onEnterSetup={() => {
+              setIsLaunchingSetup(false);
+              setIsSetupOpen(true);
+            }}
+            onBackToLogin={() => {
+              setIsLaunchingSetup(false);
+              setIsSetupOpen(false);
+            }}
             activeProfile={activeProfile}
             profiles={multiConfig.profiles}
             changeProfile={changeProfile}
             saveProfile={saveProfile}
             deleteProfile={deleteProfile}
             renameProfile={renameProfile}
-            onLoad={(savedConfig) => loadAllData(false, savedConfig)}
-            isLoading={isLoading}
+            onLoad={(savedConfig) => {
+              setIsLaunchingSetup(true);
+              loadAllData(false, savedConfig);
+            }}
+            isLoading={isLoading || isLaunchingSetup}
             hasSavedStudentsUrl={Boolean(config.studentsUrl)}
             sharedComputerMode={sharedComputerMode}
             onToggleSharedComputerMode={handleToggleSharedComputerMode}
@@ -1635,7 +1674,7 @@ const TutorDashApp = () => {
           </div>
         )}
 
-        {data.length === 0 ? (
+        {!hasLgpdConsent || isSetupOpen || data.length === 0 ? (
           <footer className={`mt-10 border-t border-slate-200 pt-8 flex flex-col items-center text-center gap-4 ${!hasLgpdConsent ? 'pb-32' : 'pb-4'}`}>
             <p className="text-slate-500 font-medium max-w-md text-sm">
               Tem alguma dúvida ou encontrou um problema? Nossa equipe de desenvolvimento está pronta para ajudar.

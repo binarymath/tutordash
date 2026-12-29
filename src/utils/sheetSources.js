@@ -163,7 +163,7 @@ export const CORE_SHEET_SOURCES = [
     description: 'Atalho rápido de registro',
     helperText: 'Link do Google Forms que habilita o botão rápido "Anotações" no topo do painel.',
     placeholder: 'https://docs.google.com/forms/d/...',
-    pickerLabel: null,
+    pickerLabel: 'Formulário de Anotações',
   },
 ];
 

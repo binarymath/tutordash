@@ -316,6 +316,132 @@ describe('OnboardingLoginView — Estágio 3 (Cards com "+" no topo)', () => {
     expect(screen.getByRole('button', { name: /selecionar do google drive/i })).toBeInTheDocument();
   });
 
+  it('permite selecionar planilha e formulário pelo Google Drive Picker sem abrir o painel até clicar em Abrir Painel', async () => {
+    setCustomGoogleClientId('1234567890-abc.apps.googleusercontent.com');
+    setCustomGoogleApiKey('AIzaPickerKey');
+
+    const saveProfile = vi.fn();
+    const onLoad = vi.fn();
+    const pickerCalls = [];
+
+    const originalGoogle = window.google;
+    const setupFakePicker = (pickedDoc) => {
+      class FakeDocsView {
+        constructor(viewId) {
+          this.viewId = viewId;
+          this.mimeTypes = '';
+        }
+        setIncludeFolders() { return this; }
+        setSelectFolderEnabled() { return this; }
+        setMimeTypes(v) { this.mimeTypes = v; pickerCalls.push(v); return this; }
+        setOwnedByMe() { return this; }
+        setEnableDrives() { return this; }
+        setMode() { return this; }
+        setLabel() { return this; }
+        setQuery() { return this; }
+      }
+      class FakePickerBuilder {
+        setTitle() { return this; }
+        setLocale() { return this; }
+        setOAuthToken() { return this; }
+        setDeveloperKey() { return this; }
+        setAppId() { return this; }
+        setOrigin() { return this; }
+        addView() { return this; }
+        enableFeature() { return this; }
+        setCallback(cb) { this.cb = cb; return this; }
+        build() {
+          return {
+            setVisible: () => {
+              this.cb({
+                action: 'picked',
+                docs: [pickedDoc],
+              });
+            },
+          };
+        }
+      }
+      window.google = {
+        picker: {
+          ViewId: { DOCS: 'docs', SPREADSHEETS: 'spreadsheets' },
+          DocsViewMode: { LIST: 'list' },
+          Feature: { SUPPORT_DRIVES: 'support_drives' },
+          Response: { ACTION: 'action', DOCUMENTS: 'docs' },
+          Action: { PICKED: 'picked', CANCEL: 'cancel' },
+          Document: { ID: 'id', NAME: 'name', URL: 'url', MIME_TYPE: 'mimeType' },
+          DocsView: FakeDocsView,
+          PickerBuilder: FakePickerBuilder,
+        },
+      };
+    };
+
+    try {
+      act(() => {
+        __setGoogleAuthForTests({
+          accessToken: 'tok-drive-picker',
+          email: 'gestor@escola.sp.gov.br',
+          expiresAt: Date.now() + 3600_000,
+        });
+      });
+
+      render(
+        <OnboardingLoginView
+          {...defaultProps}
+          hasLgpdConsent={true}
+          isSetupOpen={true}
+          saveProfile={saveProfile}
+          onLoad={onLoad}
+        />
+      );
+
+      // 1) Seleciona Planilha de Tutoria diretamente pelo botão "Escolher no Drive" do card
+      setupFakePicker({
+        id: 'TUTORIA_DRIVE_ID',
+        name: 'Tutoria 2026',
+        mimeType: 'application/vnd.google-apps.spreadsheet',
+      });
+      const driveButtons = screen.getAllByRole('button', { name: /escolher no drive/i });
+      fireEvent.click(driveButtons[0]);
+
+      await waitFor(() => {
+        expect(screen.getByText('Tutoria 2026')).toBeInTheDocument();
+      });
+      // Não pode abrir o painel automaticamente ao selecionar a planilha
+      expect(onLoad).not.toHaveBeenCalled();
+
+      // 2) Seleciona Formulário (Google Forms) pelo Picker
+      setupFakePicker({
+        id: 'FORM_DRIVE_ID',
+        name: 'Formulário de Tutoria 2026',
+        url: 'https://docs.google.com/forms/d/FORM_DRIVE_ID/edit',
+        mimeType: 'application/vnd.google-apps.form',
+      });
+      const updatedDriveButtons = screen.getAllByRole('button', { name: /escolher no drive/i });
+      fireEvent.click(updatedDriveButtons[updatedDriveButtons.length - 1]);
+
+      await waitFor(() => {
+        expect(screen.getByText('Formulário de Tutoria 2026')).toBeInTheDocument();
+      });
+      // Confirma que o Picker recebeu o MIME type de Google Forms
+      expect(pickerCalls.some((m) => m.includes('application/vnd.google-apps.form'))).toBe(true);
+      // Continua sem abrir o painel automaticamente
+      expect(onLoad).not.toHaveBeenCalled();
+
+      // 3) Só chama onLoad quando o usuário clica em "Abrir Painel"
+      fireEvent.click(screen.getByRole('button', { name: /abrir painel/i }));
+      expect(onLoad).toHaveBeenCalledTimes(1);
+      expect(onLoad).toHaveBeenCalledWith(
+        expect.objectContaining({
+          studentsUrl: 'https://docs.google.com/spreadsheets/d/TUTORIA_DRIVE_ID/edit',
+          formLink: 'https://docs.google.com/forms/d/FORM_DRIVE_ID/edit',
+        })
+      );
+    } finally {
+      window.google = originalGoogle;
+      clearGoogleAuthSession();
+    }
+  });
+
   it('permite criar novo período inline no topo da tela de arquivos', () => {
     const changeProfile = vi.fn();
     render(
