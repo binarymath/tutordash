@@ -3,7 +3,7 @@
 // de planilhas/fontes no topo da tela unificada de entrada.
 // ─────────────────────────────────────────────────────────────────────────────
 import React from 'react';
-import { Plus, CheckCircle2, AlertCircle, Pencil, X } from 'lucide-react';
+import { Plus, CheckCircle2, AlertCircle, Pencil, X, FolderOpen, Loader2 } from 'lucide-react';
 import { getFriendlyLinkedLabel } from '../utils/sheetSources';
 
 const ACCENT_STYLES = {
@@ -65,6 +65,9 @@ const FileSourceCard = ({
   isSelected = false,
   compact = false,
   customCount = null,
+  canUseDrivePicker = false,
+  isPickingDrive = false,
+  onPickDrive,
   onSelect,
   onClear,
 }) => {
@@ -186,20 +189,45 @@ const FileSourceCard = ({
         </div>
       </div>
 
-      {/* Rodapé sutil de indicação de ação */}
+      {/* Rodapé de ação (atalho direto para o Google Drive Picker quando conectado) */}
       {!compact && (
         <div className="mt-3 pt-2 border-t border-slate-100/90 text-center">
-          <span
-            className={`text-[11px] font-bold transition-colors ${
-              isSelected
-                ? 'text-blue-600'
-                : isValid
-                ? 'text-slate-400 group-hover:text-blue-600'
-                : 'text-slate-400 group-hover:text-slate-700'
-            }`}
-          >
-            {isSelected ? 'Editando abaixo...' : isValid ? 'Clique para alterar' : 'Adicionar arquivo'}
-          </span>
+          {canUseDrivePicker && onPickDrive && !isCustomLinksCard ? (
+            <button
+              type="button"
+              disabled={isPickingDrive}
+              onClick={(e) => {
+                e.stopPropagation();
+                onPickDrive();
+              }}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/90 transition-colors cursor-pointer disabled:opacity-60"
+            >
+              {isPickingDrive ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700" />
+              ) : (
+                <FolderOpen className="w-3.5 h-3.5 text-emerald-700" />
+              )}
+              <span>
+                {isPickingDrive
+                  ? 'Abrindo Drive...'
+                  : isValid
+                  ? 'Trocar no Drive'
+                  : 'Escolher no Drive'}
+              </span>
+            </button>
+          ) : (
+            <span
+              className={`text-[11px] font-bold transition-colors ${
+                isSelected
+                  ? 'text-blue-600'
+                  : isValid
+                  ? 'text-slate-400 group-hover:text-blue-600'
+                  : 'text-slate-400 group-hover:text-slate-700'
+              }`}
+            >
+              {isSelected ? 'Editando abaixo...' : isValid ? 'Clique para alterar' : 'Adicionar arquivo'}
+            </span>
+          )}
         </div>
       )}
     </div>
