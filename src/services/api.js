@@ -1,5 +1,11 @@
 import { normalizeName, formatBimestre, formatTurma, formatDisciplina, expandSiglaDisciplina, toScale10 } from '../utils/helpers';
 import { classifyWorkbookContent } from '../utils/fileClassifier';
+import {
+  DOCUMENT_SLOT_INFO,
+  validateWorkbookForSlot,
+  validateFormDocument,
+  detectBestWorkbookSlot,
+} from '../utils/documentValidator';
 import { getValidGoogleAccessToken, getGoogleAuthState, clearGoogleAuthSession, markGoogleConsentRequired, setGoogleScopeMode } from './googleAuth';
 
 
@@ -12,12 +18,22 @@ export const getXLSX = async () => {
   return xlsxModulePromise;
 };
 
-const createPrivateSheetError = (message) => {
+export const createInvalidDocumentError = (validation) => {
+  const err = new Error(
+    validation?.summary || 'O arquivo selecionado não possui a estrutura compatível com este card.'
+  );
+  err.code = 'INVALID_DOCUMENT_STRUCTURE';
+  err.validation = validation;
+  return err;
+};
+
+const createPrivateSheetError = (message, reason = 'PRIVATE_UNAUTHENTICATED') => {
   const err = new Error(
     message ||
       'Esta planilha é privada. Entre com sua conta Google para acessá-la com segurança, sem precisar torná-la pública.'
   );
   err.code = 'PRIVATE_SHEET';
+  err.reason = reason;
   return err;
 };
 
@@ -63,7 +79,8 @@ const parseDriveApiError = async (res) => {
     lowerMsg.includes('is disabled')
   ) {
     return createPrivateSheetError(
-      'A Google Drive API não está ativada no projeto do Google Cloud do seu Client ID. Ative a Google Drive API no Google Cloud Console e tente novamente.'
+      'A Google Drive API não está ativada no projeto do Google Cloud do seu Client ID. Ative a Google Drive API no Google Cloud Console e tente novamente.',
+      'API_DISABLED'
     );
   }
 
@@ -75,14 +92,16 @@ const parseDriveApiError = async (res) => {
     const authState = getGoogleAuthState();
     if (authState.canUsePicker) {
       return createPrivateSheetError(
-        `Esta planilha ainda não foi autorizada para o TutorDash${emailHint}. Abra as Configurações e clique em "Selecionar do Drive" para liberar somente este arquivo.`
+        `Esta planilha ainda não foi autorizada para o TutorDash${emailHint}. Abra as Configurações e clique em "Selecionar do Drive" para liberar somente este arquivo.`,
+        'APP_NOT_AUTHORIZED'
       );
     }
     setGoogleScopeMode('drive.readonly');
     markGoogleConsentRequired();
     clearGoogleAuthSession();
     return createPrivateSheetError(
-      'Precisamos atualizar a permissão de leitura do Google Drive para abrir planilhas pelo link. Clique em "Entrar com Google" abaixo para continuar.'
+      'Precisamos atualizar a permissão de leitura do Google Drive para abrir planilhas pelo link. Clique em "Entrar com Google" abaixo para continuar.',
+      'APP_NOT_AUTHORIZED'
     );
   }
 
@@ -95,7 +114,8 @@ const parseDriveApiError = async (res) => {
     markGoogleConsentRequired();
     clearGoogleAuthSession();
     return createPrivateSheetError(
-      'A permissão de leitura do Google Drive não foi marcada no login. Clique em "Entrar com Google" novamente e marque a caixa de acesso ao Google Drive.'
+      'A permissão de leitura do Google Drive não foi marcada no login. Clique em "Entrar com Google" novamente e marque a caixa de acesso ao Google Drive.',
+      'INSUFFICIENT_SCOPE'
     );
   }
 
@@ -103,16 +123,19 @@ const parseDriveApiError = async (res) => {
     const authState = getGoogleAuthState();
     if (authState.isMinimalScope && authState.canUsePicker) {
       return createPrivateSheetError(
-        `Esta planilha ainda não foi autorizada no seletor do Google Drive${emailHint}. Abra as Configurações e clique em "Selecionar do Drive" para autorizar somente este arquivo.`
+        `Esta planilha ainda não foi autorizada no seletor do Google Drive${emailHint}. Abra as Configurações e clique em "Selecionar do Drive" para autorizar somente este arquivo.`,
+        'APP_NOT_AUTHORIZED'
       );
     }
     return createPrivateSheetError(
-      `Não encontramos esta planilha na conta conectada${emailHint}. Verifique se o arquivo foi compartilhado com esse e-mail ou conecte outra conta Google.`
+      `Não encontramos esta planilha na conta conectada${emailHint}. Verifique se o arquivo foi compartilhado com esse e-mail ou conecte outra conta Google.`,
+      'NOT_FOUND'
     );
   }
 
   return createPrivateSheetError(
-    `A conta conectada${emailHint} não tem permissão para abrir esta planilha. Verifique se ela foi compartilhada com esse e-mail ou entre com outra conta Google.`
+    `A conta conectada${emailHint} não tem permissão para abrir esta planilha. Verifique se ela foi compartilhada com esse e-mail ou entre com outra conta Google.`,
+    'PERMISSION_DENIED'
   );
 };
 
@@ -148,7 +171,8 @@ const fetchSpreadsheetBuffer = async (url, contextLabel = 'planilha') => {
     if (res.status === 401) {
       clearGoogleAuthSession();
       throw createPrivateSheetError(
-        'Sua sessão do Google expirou. Conecte sua conta Google novamente para carregar esta planilha privada.'
+        'Sua sessão do Google expirou. Conecte sua conta Google novamente para carregar esta planilha privada.',
+        'SESSION_EXPIRED'
       );
     }
 
@@ -221,7 +245,8 @@ const fetchAndParseCSV = async (url) => {
       if (res.status === 401) {
         clearGoogleAuthSession();
         throw createPrivateSheetError(
-          'Sua sessão do Google expirou. Conecte sua conta Google novamente para carregar esta planilha privada.'
+          'Sua sessão do Google expirou. Conecte sua conta Google novamente para carregar esta planilha privada.',
+          'SESSION_EXPIRED'
         );
       }
       if (res.status === 403 || res.status === 404) {
@@ -560,9 +585,214 @@ export const inspectSpreadsheetType = async (url) => {
     const arrayBuffer = await fetchSpreadsheetBuffer(cleanUrl, 'classificação automática');
     const XLSX = await getXLSX();
     const wb = XLSX.read(arrayBuffer, { type: 'array' });
-    return classifyWorkbookContent(wb, XLSX);
+    const detected = detectBestWorkbookSlot(wb, XLSX);
+    return detected?.fieldKey || classifyWorkbookContent(wb, XLSX);
   } catch {
     return null;
+  }
+};
+
+// Executa o Raio-X Estrutural de uma planilha ou formulário para um card específico.
+// Retorna o laudo completo ({ valid, expectedType, detectedType, matchedChecks, missingChecks, reasonCode, summary }).
+export const validateDocumentForSlot = async (url, expectedKey, metadata = {}) => {
+  const cleanUrl = String(url || '').trim();
+  const cleanMime = String(metadata.mimeType || '').toLowerCase().trim();
+  const slotInfo = DOCUMENT_SLOT_INFO[expectedKey] || { title: 'Documento' };
+
+  if (!cleanUrl) {
+    return {
+      valid: false,
+      expectedType: expectedKey,
+      detectedType: null,
+      confidence: 'none',
+      isOfficialModel: false,
+      matchedChecks: [],
+      missingChecks: ['Nenhum arquivo ou link informado.'],
+      reasonCode: 'INVALID_STRUCTURE',
+      summary: `Nenhum documento informado para "${slotInfo.title}".`,
+      fileName: metadata.name || '',
+    };
+  }
+
+  // Card de Formulário de Anotações (Google Forms)
+  if (expectedKey === 'formLink') {
+    let resolvedName = metadata.name || '';
+    let resolvedMime = metadata.mimeType || '';
+
+    // Se o usuário colou manualmente o link do Forms e está conectado ao Drive,
+    // tenta ler o título/MIME real via Drive API (sem exigir escopo extra)
+    if (!resolvedName) {
+      const formIdMatch = cleanUrl.match(/\/forms\/d\/(?:e\/)?([^/\s?#]+)/i);
+      const accessToken = getValidGoogleAccessToken();
+      if (formIdMatch && accessToken && !cleanUrl.includes('/forms/d/e/')) {
+        try {
+          const metaRes = await fetch(
+            `https://www.googleapis.com/drive/v3/files/${formIdMatch[1]}?fields=name,mimeType&supportsAllDrives=true`,
+            { headers: { Authorization: `Bearer ${accessToken}` } }
+          );
+          if (metaRes.ok) {
+            const metaJson = await metaRes.json();
+            if (metaJson?.name) resolvedName = metaJson.name;
+            if (metaJson?.mimeType) resolvedMime = metaJson.mimeType;
+          }
+        } catch {
+          // Fallback silencioso para validação pela URL do Forms
+        }
+      }
+    }
+
+    return validateFormDocument({
+      url: cleanUrl,
+      name: resolvedName,
+      mimeType: resolvedMime,
+    });
+  }
+
+  // Cards de planilha: se o usuário inseriu um Google Forms, já sugere mover para o card de Formulário
+  const lowerUrl = cleanUrl.toLowerCase();
+  if (
+    cleanMime === 'application/vnd.google-apps.form' ||
+    lowerUrl.includes('docs.google.com/forms') ||
+    lowerUrl.includes('forms.gle/') ||
+    lowerUrl.includes('forms.google.com/')
+  ) {
+    const formCheck = validateFormDocument({ url: cleanUrl, name: metadata.name, mimeType: cleanMime });
+    return {
+      valid: false,
+      expectedType: expectedKey,
+      detectedType: formCheck.valid ? 'formLink' : null,
+      confidence: 'high',
+      isOfficialModel: false,
+      matchedChecks: formCheck.valid ? ['Arquivo identificado como Formulário de Anotações (Google Forms)'] : [],
+      missingChecks: [`Este arquivo é um Google Forms, não uma planilha de "${slotInfo.title}".`],
+      reasonCode: formCheck.valid ? 'WRONG_DOCUMENT_TYPE' : 'WRONG_MIME_TYPE',
+      summary: formCheck.valid
+        ? `Este arquivo é um Google Forms, não uma planilha de ${slotInfo.title}. Deseja movê-lo para Formulário de Anotações?`
+        : `Este arquivo é um Google Forms e não pode ser usado em "${slotInfo.title}".`,
+      fileName: metadata.name || '',
+    };
+  }
+
+  // Inspeciona o conteúdo real da planilha
+  try {
+    const arrayBuffer = await fetchSpreadsheetBuffer(cleanUrl, slotInfo.title.toLowerCase());
+    const XLSX = await getXLSX();
+    const wb = XLSX.read(arrayBuffer, { type: 'array' });
+    const validation = validateWorkbookForSlot(wb, XLSX, expectedKey, metadata);
+
+    // Aproveita a leitura já feita para preencher cache de planilha unificada de Tutoria
+    if (expectedKey === 'studentsUrl' && validation.valid) {
+      const isUnified = isUnifiedTutoriaWorkbook(wb, XLSX);
+      unifiedWorkbookByUrl.set(cleanUrl, isUnified);
+      if (isUnified) {
+        const embeddedNotes = extractNotesFromWorkbook(wb, XLSX);
+        if (embeddedNotes.length > 0) {
+          embeddedNotesByUrl.set(cleanUrl, embeddedNotes);
+        }
+      }
+    }
+
+    return validation;
+  } catch (error) {
+    if (error?.code === 'PRIVATE_SHEET') {
+      return {
+        valid: false,
+        expectedType: expectedKey,
+        detectedType: null,
+        confidence: 'none',
+        isOfficialModel: false,
+        matchedChecks: [],
+        missingChecks: [error.message],
+        reasonCode: 'PERMISSION_DENIED',
+        permissionReason: error.reason || 'PERMISSION_DENIED',
+        summary: error.message,
+        fileName: metadata.name || '',
+      };
+    }
+
+    return {
+      valid: false,
+      expectedType: expectedKey,
+      detectedType: null,
+      confidence: 'none',
+      isOfficialModel: false,
+      matchedChecks: [],
+      missingChecks: [
+        'Não foi possível ler a estrutura interna desta planilha. Verifique se o link está correto e acessível.',
+      ],
+      reasonCode: 'READ_ERROR',
+      summary: `Não foi possível validar a planilha para "${slotInfo.title}".`,
+      fileName: metadata.name || '',
+    };
+  }
+};
+
+// Inspeciona e valida uma planilha em lote para confirmar a qual card ela realmente pertence.
+export const inspectSpreadsheetWithValidation = async (url, metadata = {}) => {
+  const cleanUrl = String(url || '').trim();
+  if (!cleanUrl) return { fieldKey: null, validation: null };
+
+  try {
+    const arrayBuffer = await fetchSpreadsheetBuffer(cleanUrl, 'classificação estrutural');
+    const XLSX = await getXLSX();
+    const wb = XLSX.read(arrayBuffer, { type: 'array' });
+    const detected = detectBestWorkbookSlot(wb, XLSX, metadata);
+    if (detected?.fieldKey && detected.validation?.valid) {
+      return detected;
+    }
+
+    return {
+      fieldKey: null,
+      validation: {
+        valid: false,
+        expectedType: null,
+        detectedType: null,
+        confidence: 'none',
+        isOfficialModel: false,
+        matchedChecks: [],
+        missingChecks: [
+          'A estrutura interna desta planilha não corresponde a nenhum modelo aceito pelo TutorDash (Tutoria, Conselho de Classe, Prova Paulista, Descritores ou Itinerário Digital).',
+        ],
+        reasonCode: 'INVALID_STRUCTURE',
+        summary: `A planilha "${metadata.name || 'selecionada'}" não corresponde a nenhum modelo compatível do TutorDash.`,
+        fileName: metadata.name || '',
+      },
+    };
+  } catch (error) {
+    if (error?.code === 'PRIVATE_SHEET') {
+      return {
+        fieldKey: null,
+        validation: {
+          valid: false,
+          expectedType: null,
+          detectedType: null,
+          confidence: 'none',
+          isOfficialModel: false,
+          matchedChecks: [],
+          missingChecks: [error.message],
+          reasonCode: 'PERMISSION_DENIED',
+          permissionReason: error.reason || 'PERMISSION_DENIED',
+          summary: error.message,
+          fileName: metadata.name || '',
+        },
+      };
+    }
+
+    return {
+      fieldKey: null,
+      validation: {
+        valid: false,
+        expectedType: null,
+        detectedType: null,
+        confidence: 'none',
+        isOfficialModel: false,
+        matchedChecks: [],
+        missingChecks: ['Não foi possível ler a planilha para validar sua estrutura.'],
+        reasonCode: 'READ_ERROR',
+        summary: `Não foi possível ler "${metadata.name || 'a planilha selecionada'}".`,
+        fileName: metadata.name || '',
+      },
+    };
   }
 };
 
@@ -810,13 +1040,20 @@ export const extractNotesFromWorkbook = (wb, XLSX) => {
 };
 
 
-export const fetchStudents = async (url) => {
+export const fetchStudents = async (url, { validateStructure = false } = {}) => {
   if (!url) throw new Error("A URL de Tutores não foi configurada");
   try {
     const cleanUrl = url.trim();
     const arrayBuffer = await fetchSpreadsheetBuffer(cleanUrl, 'tutores');
     const XLSX = await getXLSX();
     const wb = XLSX.read(arrayBuffer, { type: 'array' });
+
+    if (validateStructure) {
+      const validation = validateWorkbookForSlot(wb, XLSX, 'studentsUrl');
+      if (!validation.valid) {
+        throw createInvalidDocumentError(validation);
+      }
+    }
 
     const isUnified = isUnifiedTutoriaWorkbook(wb, XLSX);
     unifiedWorkbookByUrl.set(cleanUrl, isUnified);
@@ -940,7 +1177,7 @@ export const fetchStudents = async (url) => {
     if (formattedAlunos.length === 0) throw new Error("Nenhum dado válido de tutoria encontrado.");
     return formattedAlunos;
   } catch (error) {
-    if (error?.code === 'PRIVATE_SHEET') {
+    if (error?.code === 'PRIVATE_SHEET' || error?.code === 'INVALID_DOCUMENT_STRUCTURE') {
       throw error;
     }
     console.error('[fetchStudents] Falhou ao processar Tutoria:', error.message);
@@ -989,7 +1226,7 @@ export const fetchNotes = async (url) => {
   return parseNotesRows(notesArray).reverse();
 };
 
-export const fetchProvas = async (url) => {
+export const fetchProvas = async (url, { validateStructure = false } = {}) => {
   if (!url) return [];
 
   // ── Busca o arquivo como XLSX para ler TODAS as abas ──────────────────────
@@ -997,6 +1234,13 @@ export const fetchProvas = async (url) => {
   const arrayBuffer = await fetchSpreadsheetBuffer(url, 'provas');
   const XLSX = await getXLSX();
   const wb   = XLSX.read(arrayBuffer, { type: 'array' });
+
+  if (validateStructure) {
+    const validation = validateWorkbookForSlot(wb, XLSX, 'provaUrl');
+    if (!validation.valid) {
+      throw createInvalidDocumentError(validation);
+    }
+  }
 
   // Removido o filtro de hiddenSheets genérico para permitir a leitura de abas ocultas do Ensino Fundamental
 
@@ -1085,12 +1329,19 @@ export const fetchProvas = async (url) => {
 
 
 
-export const fetchConceitos = async (url) => {
+export const fetchConceitos = async (url, { validateStructure = false } = {}) => {
   if (!url) return [];
   
   const arrayBuffer = await fetchSpreadsheetBuffer(url, 'conceitos');
   const XLSX        = await getXLSX();
   const wb          = XLSX.read(arrayBuffer, { type: 'array' });
+
+  if (validateStructure) {
+    const validation = validateWorkbookForSlot(wb, XLSX, 'conceitoUrl');
+    if (!validation.valid) {
+      throw createInvalidDocumentError(validation);
+    }
+  }
   let todosConceitos = [];
 
   // Removido o filtro de hiddenSheets genérico para permitir a leitura de abas ocultas do Ensino Fundamental
@@ -1439,13 +1690,20 @@ export const fetchConceitos = async (url) => {
 // Identifica Turma e Bimestre pelo nome da aba (ex: "6A-1B" -> Turma 6A, 1º Bimestre)
 // e filtra os dados onde a Coluna D (índice 3) é a Disciplina.
 // ─────────────────────────────────────────────────────────────────────────────────────
-export const fetchDisciplinaSheet = async (url) => {
+export const fetchDisciplinaSheet = async (url, { validateStructure = false } = {}) => {
   if (!url) return null;
 
   try {
     const arrayBuffer = await fetchSpreadsheetBuffer(url, 'planilha de disciplinas');
     const XLSX = await getXLSX();
     const wb = XLSX.read(arrayBuffer, { type: 'array' });
+
+    if (validateStructure) {
+      const validation = validateWorkbookForSlot(wb, XLSX, 'disciplinaUrl');
+      if (!validation.valid) {
+        throw createInvalidDocumentError(validation);
+      }
+    }
 
     const parsedRows = [];
     const headersBySheet = {};
@@ -1542,7 +1800,7 @@ export const fetchDisciplinaSheet = async (url) => {
       bimestres: Array.from(new Set(parsedRows.map(r => r.bimestre).filter(Boolean))),
     };
   } catch (error) {
-    if (error?.code === 'PRIVATE_SHEET') throw error;
+    if (error?.code === 'PRIVATE_SHEET' || error?.code === 'INVALID_DOCUMENT_STRUCTURE') throw error;
     console.error('[fetchDisciplinaSheet] Falhou:', error.message);
     throw new Error(
       'Não foi possível carregar a planilha de disciplinas. Verifique se o link está correto ou conecte sua conta Google.'
@@ -1554,12 +1812,19 @@ export const fetchDisciplinaSheet = async (url) => {
 // Lê e estrutura a planilha de Itinerário Formativo (multi-abas no formato <Turma>-<Bimestre>)
 // Cada linha da planilha representa a avaliação de um aluno em um componente específico.
 // ─────────────────────────────────────────────────────────────────────────────────────
-export const fetchItinerario = async (url) => {
+export const fetchItinerario = async (url, { validateStructure = false } = {}) => {
   if (!url) return [];
 
   const arrayBuffer = await fetchSpreadsheetBuffer(url, 'itinerário formativo');
   const XLSX = await getXLSX();
   const wb = XLSX.read(arrayBuffer, { type: 'array' });
+
+  if (validateStructure) {
+    const validation = validateWorkbookForSlot(wb, XLSX, 'itinerarioUrl');
+    if (!validation.valid) {
+      throw createInvalidDocumentError(validation);
+    }
+  }
 
   const allParsed = [];
 
