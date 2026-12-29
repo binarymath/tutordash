@@ -30,7 +30,6 @@ import { useConceitos } from './hooks/useConceitos';
 import { useDisciplinaSheet } from './hooks/useDisciplinaSheet';
 import { useItinerario } from './hooks/useItinerario';
 
-import ConfigModal    from './components/ConfigModal';
 import LinksModal     from './components/LinksModal';
 import Header         from './components/Header';
 import OnboardingLoginView from './components/OnboardingLoginView';
@@ -263,14 +262,20 @@ const TutorDashApp = () => {
     setIsLaunchingSetup(false);
     setSharedComputerModeState(false);
     setPrivacyMode(false);
-    setShowSettings(false);
     window.location.reload();
   }, [queryClient]);
 
   const [isSetupOpen,           setIsSetupOpen]           = useState(false);
   const [isLaunchingSetup,      setIsLaunchingSetup]      = useState(false);
-  const [showSettings,          setShowSettings]          = useState(false);
   const [showLinksModal,         setShowLinksModal]        = useState(false);
+
+  const openCardsSetup = useCallback(() => {
+    setIsLaunchingSetup(false);
+    setIsSetupOpen(true);
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
   const [filterMode,            setFilterMode]            = useState('tutor');
   const [selectedValue,         setSelectedValue]         = useState('Todos');
   const [searchTerm,            setSearchTerm]            = useState('');
@@ -669,7 +674,7 @@ const TutorDashApp = () => {
     if (!targetStudentsUrl) {
       if (!silent) {
         setManualError("O URL da Planilha de Tutoria (Base) é obrigatória.");
-        setShowSettings(true);
+        openCardsSetup();
       }
       return;
     }
@@ -1284,24 +1289,6 @@ const TutorDashApp = () => {
   return (
     <div className="min-h-screen bg-slate-50 font-sans text-slate-900 pb-20">
 
-      {showSettings && (
-        <ConfigModal
-          activeProfile={activeProfile}
-          profiles={multiConfig.profiles}
-          changeProfile={changeProfile}
-          saveProfile={saveProfile}
-          deleteProfile={deleteProfile}
-          renameProfile={renameProfile}
-          onOpenLinksModal={() => setShowLinksModal(true)}
-          onClose={() => setShowSettings(false)}
-          onLoad={(savedConfig) => loadAllData(false, savedConfig)}
-          isLoading={isLoading}
-          onRevokeConsent={handleRevokeConsent}
-          sharedComputerMode={sharedComputerMode}
-          onToggleSharedComputerMode={handleToggleSharedComputerMode}
-        />
-      )}
-
       {showLinksModal && (
         <LinksModal
           isOpen={showLinksModal}
@@ -1364,10 +1351,9 @@ const TutorDashApp = () => {
         onRenameProfile={renameProfile}
         onCreateProfile={(novoNome) => {
           changeProfile(novoNome);
-          setIsLaunchingSetup(false);
-          setIsSetupOpen(true);
+          openCardsSetup();
         }}
-        onOpenSettings={() => setShowSettings(true)}
+        onOpenSettings={openCardsSetup}
         onOpenLinksModal={() => setShowLinksModal(true)}
         showStickyName={showStickyName}
         showActions={hasLgpdConsent && !isSetupOpen && data.length > 0}
@@ -1407,11 +1393,13 @@ const TutorDashApp = () => {
           <OnboardingLoginView
             hasLgpdConsent={hasLgpdConsent}
             isSetupOpen={isSetupOpen}
-            onEnterSetup={() => {
-              setIsLaunchingSetup(false);
-              setIsSetupOpen(true);
-            }}
+            hasActiveDashboard={data.length > 0}
+            onEnterSetup={openCardsSetup}
             onBackToLogin={() => {
+              setIsLaunchingSetup(false);
+              setIsSetupOpen(false);
+            }}
+            onReturnToDashboard={() => {
               setIsLaunchingSetup(false);
               setIsSetupOpen(false);
             }}
@@ -1463,7 +1451,7 @@ const TutorDashApp = () => {
                 hasConceitoUrl={!!config.conceitoUrl}
                 hasProvaUrl={!!config.provaUrl}
                 hasItinerarioUrl={!!config.itinerarioUrl}
-                onOpenSettings={() => setShowSettings(true)}
+                onOpenSettings={openCardsSetup}
                 privacyMode={privacyMode}
                 sortedData={sortedData}
                 filterMode={filterMode}
@@ -1613,7 +1601,7 @@ const TutorDashApp = () => {
                   type="button"
                   onClick={() => {
                     handleDismissError();
-                    setShowSettings(true);
+                    openCardsSetup();
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 transition-colors cursor-pointer"
                 >
@@ -1661,7 +1649,7 @@ const TutorDashApp = () => {
                     type="button"
                     onClick={() => {
                       handleDismissError();
-                      setShowSettings(true);
+                      openCardsSetup();
                     }}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition-all cursor-pointer"
                   >

@@ -460,4 +460,50 @@ describe('OnboardingLoginView — Estágio 3 (Cards com "+" no topo)', () => {
 
     expect(changeProfile).toHaveBeenCalledWith('Ensino Médio');
   });
+
+  it('exibe as informações ativas nos cards quando aberto de dentro do painel (hasActiveDashboard=true)', () => {
+    const onReturnToDashboard = vi.fn();
+    const onLoad = vi.fn();
+    const activeProfiles = {
+      Principal: {
+        ...emptyProfiles.Principal,
+        studentsUrl: 'https://docs.google.com/spreadsheets/d/TUTORIA_123/edit',
+        conceitoUrl: 'https://docs.google.com/spreadsheets/d/MAPAO_456/edit',
+        disciplinaUrl: 'https://docs.google.com/spreadsheets/d/DISC_789/edit',
+        sheetLabels: {
+          studentsUrl: 'TutorDash - Acompanhamento Tutoria',
+          conceitoUrl: 'Mapão SED 2026',
+        },
+      },
+    };
+
+    render(
+      <OnboardingLoginView
+        {...defaultProps}
+        hasLgpdConsent={true}
+        isSetupOpen={true}
+        hasActiveDashboard={true}
+        onReturnToDashboard={onReturnToDashboard}
+        profiles={activeProfiles}
+        onLoad={onLoad}
+      />
+    );
+
+    expect(screen.getByText(/arquivos ativos do período/i)).toBeInTheDocument();
+    expect(screen.getByText(/base ativa/i)).toBeInTheDocument();
+    expect(screen.getByText('2/5 ativos')).toBeInTheDocument();
+    expect(screen.getByText('TutorDash - Acompanhamento Tutoria')).toBeInTheDocument();
+    expect(screen.getByText('Mapão SED 2026')).toBeInTheDocument();
+
+    // Planilhas complementares já vêm expandidas quando há itens ativos
+    expect(screen.getByText('Descritores Prova Paulista')).toBeInTheDocument();
+
+    // Permite voltar ao painel diretamente
+    fireEvent.click(screen.getByRole('button', { name: /voltar ao painel/i }));
+    expect(onReturnToDashboard).toHaveBeenCalledTimes(1);
+
+    // Botão principal muda para "Atualizar Painel"
+    fireEvent.click(screen.getByRole('button', { name: /atualizar painel/i }));
+    expect(onLoad).toHaveBeenCalledTimes(1);
+  });
 });

@@ -65,6 +65,7 @@ const FileSourceCard = ({
   isSelected = false,
   compact = false,
   customCount = null,
+  isUnifiedBadge = false,
   canUseDrivePicker = false,
   isPickingDrive = false,
   onPickDrive,
@@ -108,7 +109,7 @@ const FileSourceCard = ({
       {/* Topo do Card: Badge + Ações rápidas (quando conectado) */}
       <div className="flex items-center justify-between gap-2 mb-2.5">
         <span
-          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
+          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
             isInvalid
               ? 'bg-rose-100 text-rose-700 border-rose-200'
               : isValid
@@ -116,7 +117,8 @@ const FileSourceCard = ({
               : accent.badge
           }`}
         >
-          {isInvalid ? 'Revisar' : isValid ? 'Conectado' : source.badge}
+          {isValid && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />}
+          {isInvalid ? 'Revisar' : isValid ? 'Ativo' : source.badge}
         </span>
 
         {isValid && !isCustomLinksCard && onClear && (
@@ -128,8 +130,8 @@ const FileSourceCard = ({
                 onSelect();
               }}
               className="p-1 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
-              title={`Editar ${source.title}`}
-              aria-label={`Editar ${source.title}`}
+              title={`Alterar ${source.title}`}
+              aria-label={`Alterar ${source.title}`}
             >
               <Pencil className="w-3.5 h-3.5" />
             </button>
@@ -174,9 +176,25 @@ const FileSourceCard = ({
             {source.title}
           </h4>
           {isValid ? (
-            <p className="text-[11px] font-semibold text-emerald-700 truncate mt-0.5" title={friendlyLabel}>
-              {friendlyLabel}
-            </p>
+            <div className="mt-0.5 space-y-0.5">
+              <p
+                className="text-[11px] font-semibold text-emerald-700 truncate"
+                title={fileName ? `${fileName} (${value})` : value || friendlyLabel}
+              >
+                {friendlyLabel}
+              </p>
+              {!compact && (
+                <p className="text-[10px] font-medium text-slate-500 truncate">
+                  {isUnifiedBadge
+                    ? 'Planilha unificada (inclui anotações)'
+                    : fileName
+                    ? 'Vinculado via Google Drive'
+                    : source.type === 'form'
+                    ? 'Atalho ativo no cabeçalho'
+                    : 'Fonte ativa no painel'}
+                </p>
+              )}
+            </div>
           ) : isInvalid ? (
             <p className="text-[11px] font-semibold text-rose-600 line-clamp-2 mt-0.5">
               Link inválido — clique para corrigir
