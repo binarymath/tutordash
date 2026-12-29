@@ -155,83 +155,21 @@ export const classifyWorkbookContent = (wb, XLSX) => {
 
 /**
  * Classifica um lote de arquivos selecionados no Google Picker.
- * Quando `validateFile` / `inspectWithValidation` são fornecidos, executa o Raio-X
- * Estrutural em cada arquivo para garantir que apenas planilhas e formulários
- * verdadeiramente compatíveis sejam aceitos nos cards.
- *
  * Retorna:
  *   - matched: mapa { [fieldKey]: file }
- *   - unmatched: lista de { file, reason, duplicateOfField } (duplicatas válidas ou legado sem validador)
- *   - rejected: lista de { file, expectedType, validation } (arquivos estruturalmente incompatíveis)
- *   - validations: mapa { [fieldKey]: validation }
+ *   - unmatched: lista de { file, reason, duplicateOfField } para atribuição manual se necessário
  */
-export const classifySelectedFiles = async (
-  files = [],
-  { inspectContent, validateFile, inspectWithValidation } = {}
-) => {
+export const classifySelectedFiles = async (files = [], { inspectContent } = {}) => {
   const matched = {};
   const unmatched = [];
-  const rejected = [];
-  const validations = {};
 
   for (const file of files) {
     if (!file || !file.url) continue;
 
     let fieldKey = classifyFileByMetadata(file);
-    let validation = null;
 
-    if (typeof validateFile === 'function' || typeof inspectWithValidation === 'function') {
-      if (fieldKey && typeof validateFile === 'function') {
-        validation = await validateFile(file, fieldKey);
-        if (!validation?.valid) {
-          // Se o arquivo foi renomeado errado mas tem estrutura válida de outro card, redireciona
-          if (validation?.detectedType) {
-            fieldKey = validation.detectedType;
-            validation = {
-              ...validation,
-              valid: true,
-              expectedType: fieldKey,
-              reasonCode: 'OK',
-            };
-          } else {
-            rejected.push({ file, expectedType: fieldKey, validation });
-            continue;
-          }
-        }
-      } else if (!fieldKey && typeof inspectWithValidation === 'function') {
-        if (file.mimeType === 'application/vnd.google-apps.form' && typeof validateFile === 'function') {
-          validation = await validateFile(file, 'formLink');
-          if (validation?.valid) {
-            fieldKey = 'formLink';
-          } else {
-            rejected.push({ file, expectedType: 'formLink', validation });
-            continue;
-          }
-        } else {
-          const inspected = await inspectWithValidation(file.url, file);
-          if (inspected?.fieldKey && inspected?.validation?.valid) {
-            fieldKey = inspected.fieldKey;
-            validation = inspected.validation;
-          } else {
-            rejected.push({
-              file,
-              expectedType: null,
-              validation: inspected?.validation || {
-                valid: false,
-                expectedType: null,
-                detectedType: null,
-                reasonCode: 'INVALID_STRUCTURE',
-                missingChecks: ['A estrutura interna não corresponde a nenhum modelo aceito pelo TutorDash.'],
-                summary: `O arquivo "${file.name || 'selecionado'}" não é compatível com o TutorDash.`,
-                fileName: file.name || '',
-              },
-            });
-            continue;
-          }
-        }
-      }
-    } else if (!fieldKey && typeof inspectContent === 'function' && file.mimeType !== 'application/vnd.google-apps.form') {
-      // Fallback legado por conteúdo quando o nome for genérico e não for Form
+    // Camada 3: fallback por conteúdo quando o nome for genérico e não for Form
+    if (!fieldKey && typeof inspectContent === 'function' && file.mimeType !== 'application/vnd.google-apps.form') {
       try {
         fieldKey = await inspectContent(file.url);
       } catch {
@@ -245,15 +183,12 @@ export const classifySelectedFiles = async (
     }
 
     if (matched[fieldKey]) {
-      unmatched.push({ file, reason: 'duplicate', duplicateOfField: fieldKey, validation });
+      unmatched.push({ file, reason: 'duplicate', duplicateOfField: fieldKey });
       continue;
     }
 
     matched[fieldKey] = file;
-    if (validation) {
-      validations[fieldKey] = validation;
-    }
   }
 
-  return { matched, unmatched, rejected, validations };
+  return { matched, unmatched };
 };

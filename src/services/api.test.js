@@ -193,12 +193,12 @@ describe('fetchStudents', () => {
   let origFetch;
 
   beforeEach(() => {
-    origFetch = globalThis.fetch;
+    origFetch = global.fetch;
     vi.clearAllMocks();
   });
 
   afterEach(() => {
-    globalThis.fetch = origFetch;
+    global.fetch = origFetch;
   });
 
   it('processa formato Médio (TURMA/TUTOR/TUTORADO)', async () => {
@@ -437,12 +437,12 @@ describe('fetchNotes', () => {
   let origFetch;
 
   beforeEach(() => {
-    origFetch = globalThis.fetch;
+    origFetch = global.fetch;
     vi.clearAllMocks();
   });
 
   afterEach(() => {
-    globalThis.fetch = origFetch;
+    global.fetch = origFetch;
   });
 
   it('retorna array vazio quando URL não é fornecida', async () => {
@@ -562,12 +562,12 @@ describe('fetchProvas', () => {
   let origFetch;
 
   beforeEach(() => {
-    origFetch = globalThis.fetch;
+    origFetch = global.fetch;
     vi.clearAllMocks();
   });
 
   afterEach(() => {
-    globalThis.fetch = origFetch;
+    global.fetch = origFetch;
   });
 
   it('retorna array vazio quando URL não é fornecida', async () => {
@@ -614,12 +614,12 @@ describe('fetchConceitos', () => {
   let origFetch;
 
   beforeEach(() => {
-    origFetch = globalThis.fetch;
+    origFetch = global.fetch;
     vi.clearAllMocks();
   });
 
   afterEach(() => {
-    globalThis.fetch = origFetch;
+    global.fetch = origFetch;
   });
 
   it('retorna array vazio quando URL não é fornecida', async () => {
@@ -894,69 +894,6 @@ describe('fetchItinerario', () => {
     expect(ana).toBeDefined();
     expect(ana.notas['APROFUNDAMENTO DE FILOSOFIA - 9921']).toBe('-');
     expect(ana.media).toBe('-');
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Camada 3 — Dupla barreira estrutural na leitura ({ validateStructure: true })
-// ─────────────────────────────────────────────────────────────────────────────
-describe('Validação estrutural na leitura (validateStructure: true)', () => {
-  let origFetch;
-
-  beforeEach(() => {
-    origFetch = globalThis.fetch;
-    vi.clearAllMocks();
-  });
-
-  afterEach(() => {
-    globalThis.fetch = origFetch;
-  });
-
-  it('rejeita planilha financeira em fetchStudents com código INVALID_DOCUMENT_STRUCTURE', async () => {
-    mockFetch();
-    mockXLSX(
-      [
-        ['Data', 'Descrição', 'Categoria', 'Valor'],
-        ['01/03/2026', 'Compra papel', 'Escritório', '120,00'],
-      ],
-      ['Financeiro']
-    );
-
-    await expect(
-      fetchStudents('https://docs.google.com/spreadsheets/d/FINANCEIRO/edit', { validateStructure: true })
-    ).rejects.toMatchObject({
-      code: 'INVALID_DOCUMENT_STRUCTURE',
-      validation: expect.objectContaining({
-        valid: false,
-        expectedType: 'studentsUrl',
-        reasonCode: 'INVALID_STRUCTURE',
-      }),
-    });
-  });
-
-  it('detecta planilha de Conselho de Classe colocada em fetchStudents e sugere conceitoUrl', async () => {
-    mockFetch();
-    mockXLSX(
-      [
-        ['Turma:', '1A'],
-        ['Tipo Fechamento:', '1º Bimestre'],
-        ['ALUNO', 'SITUAÇÃO', 'Matemática', 'Português', 'TF', 'Frequência'],
-        ['João Silva', 'Ativo', '8,0', '7,5', '2', '96%'],
-      ],
-      ['1A-1B']
-    );
-
-    await expect(
-      fetchStudents('https://docs.google.com/spreadsheets/d/CONSELHO_ERRADO/edit', { validateStructure: true })
-    ).rejects.toMatchObject({
-      code: 'INVALID_DOCUMENT_STRUCTURE',
-      validation: expect.objectContaining({
-        valid: false,
-        expectedType: 'studentsUrl',
-        detectedType: 'conceitoUrl',
-        reasonCode: 'WRONG_DOCUMENT_TYPE',
-      }),
-    });
   });
 });
 
