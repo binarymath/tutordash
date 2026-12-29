@@ -11,6 +11,8 @@ import {
   writeStoredConfig,
   readStoredConfigRaw,
   isSharedComputerMode,
+  readSignedOutState,
+  writeSignedOutState,
   wipeAllClientData,
 } from './privacyStorage';
 import {
@@ -100,6 +102,26 @@ describe('LGPD & Segurança — Consentimento, Modo Compartilhado e Limpeza Tota
     expect(localStorage.getItem(STORAGE_KEYS.GOOGLE_API_KEY)).toBeNull();
     expect(localStorage.getItem(STORAGE_KEYS.CONFIG)).toBeNull();
     expect(localStorage.getItem(STORAGE_KEYS.CONSENT)).toBeNull();
+  });
+
+  it('persiste bloqueio de sessão desconectada (signedOut) e limpa ao reconectar ou limpar dados', () => {
+    expect(readSignedOutState()).toBe(false);
+
+    writeSignedOutState(true, { sharedMode: false });
+    expect(readSignedOutState()).toBe(true);
+    expect(localStorage.getItem(STORAGE_KEYS.SIGNED_OUT)).toBe('true');
+
+    writeSignedOutState(false);
+    expect(readSignedOutState()).toBe(false);
+    expect(localStorage.getItem(STORAGE_KEYS.SIGNED_OUT)).toBeNull();
+
+    writeSignedOutState(true, { sharedMode: true });
+    expect(readSignedOutState()).toBe(true);
+    expect(sessionStorage.getItem(STORAGE_KEYS.SIGNED_OUT)).toBe('true');
+    expect(localStorage.getItem(STORAGE_KEYS.SIGNED_OUT)).toBeNull();
+
+    wipeAllClientData();
+    expect(readSignedOutState()).toBe(false);
   });
 
   it('usa drive.readonly sem Picker API Key e drive.file automaticamente quando Picker API Key está configurada', () => {

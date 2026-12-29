@@ -11,6 +11,8 @@ import {
   setSharedComputerMode,
   readPrivacyMode,
   writePrivacyMode,
+  readSignedOutState,
+  writeSignedOutState,
   wipeAllClientData,
 } from './utils/privacyStorage';
 import { buildChartDataMapao, buildChartDataProva } from './utils/buildChartData';
@@ -268,7 +270,8 @@ const TutorDashApp = () => {
 
   const [isSetupOpen,           setIsSetupOpen]           = useState(false);
   const [isLaunchingSetup,      setIsLaunchingSetup]      = useState(false);
-  const [isSignedOutLock,       setIsSignedOutLock]       = useState(false);
+  const [isSignedOutLock,       setIsSignedOutLock]       = useState(() => readSignedOutState());
+  const [googleAuth,            setGoogleAuth]            = useState(() => getGoogleAuthState());
   const [showLinksModal,         setShowLinksModal]        = useState(false);
 
   const openCardsSetup = useCallback(() => {
@@ -309,10 +312,18 @@ const TutorDashApp = () => {
   }, []);
 
   // ── Dados (TanStack Query) ─────────────────────────────────
-  // Apenas passa as URLs para os hooks após o aceite LGPD, enquanto o usuário não
-  // saiu da sessão (isSignedOutLock) e fora do modo de montagem de cards "+"
+  // Se o usuário saiu explicitamente da conta Google (isSignedOutLock) ou se o período
+  // possui arquivos vinculados via Google Drive (sheetLabels) e o Drive está desconectado,
+  // bloqueia completamente a visualização e o carregamento de dados até reconectar.
+  const hasDriveLinkedFiles = Boolean(
+    config.sheetLabels && Object.keys(config.sheetLabels).length > 0
+  );
+  const isDriveAuthRequired = !googleAuth.isConnected && (isSignedOutLock || hasDriveLinkedFiles);
+
+  // Apenas passa as URLs para os hooks após o aceite LGPD, quando não há bloqueio
+  // por desconexão do Google Drive e fora do modo de montagem de cards "+"
   // (só carrega/abre o painel quando ele apertar "Abrir Painel").
-  const canLoadQueries    = hasLgpdConsent && !isSignedOutLock && (!isSetupOpen || isLaunchingSetup);
+  const canLoadQueries    = hasLgpdConsent && !isDriveAuthRequired && (!isSetupOpen || isLaunchingSetup);
   const safeStudentsUrl   = canLoadQueries ? config.studentsUrl : '';
   const safeNotesUrl      = canLoadQueries ? config.notesUrl : '';
   const effectiveNotesUrl = (safeNotesUrl && safeNotesUrl.trim() !== safeStudentsUrl.trim())
@@ -542,7 +553,6 @@ const TutorDashApp = () => {
   const [manualError, setManualError] = useState(null);
   const [dismissedQueryErrorMsg, setDismissedQueryErrorMsg] = useState(null);
   const [isConnectingGoogleToast, setIsConnectingGoogleToast] = useState(false);
-  const [googleAuth, setGoogleAuth] = useState(() => getGoogleAuthState());
 
   const isSetupOpenRef = useRef(isSetupOpen);
   const isLaunchingSetupRef = useRef(isLaunchingSetup);
@@ -555,6 +565,7 @@ const TutorDashApp = () => {
 
   const handleGoogleSignOut = useCallback(() => {
     signOutGoogle();
+    writeSignedOutState(true, { sharedMode: sharedComputerMode });
     clearApiMemoryCaches();
     queryClient.cancelQueries();
     queryClient.removeQueries();
@@ -572,7 +583,7 @@ const TutorDashApp = () => {
     setIsLaunchingSetup(false);
     setIsSetupOpen(false);
     setIsSignedOutLock(true);
-  }, [queryClient]);
+  }, [queryClient, sharedComputerMode]);
 
   useEffect(() => {
     // Carrega o SDK do Google Identity Services apenas após o aceite LGPD
@@ -582,10 +593,15 @@ const TutorDashApp = () => {
     return subscribeGoogleAuth((nextState) => {
       setGoogleAuth(nextState);
       if (nextState.isConnected) {
+        const wasSignedOut = isSignedOutLockRef.current;
+        if (wasSignedOut) {
+          writeSignedOutState(false);
+          setIsSignedOutLock(false);
+        }
         setManualError(null);
-        // Se o usuário está na tela de seleção de arquivos (cards "+") ou acabou de sair,
-        // não dispara carregamento automático nem abre o painel — aguarda o clique em "Abrir Painel".
-        if (!isSignedOutLockRef.current && (!isSetupOpenRef.current || isLaunchingSetupRef.current)) {
+        // Se o usuário está na tela de seleção de arquivos (cards "+") ou acabou de reconectar
+        // após sair, não dispara carregamento automático nem abre o painel — aguarda o clique em "Abrir Painel".
+        if (!wasSignedOut && (!isSetupOpenRef.current || isLaunchingSetupRef.current)) {
           queryClient.resetQueries();
           queryClient.refetchQueries({ type: 'active' });
         }
@@ -1363,7 +1379,7 @@ const TutorDashApp = () => {
         nextStudent={nextStudent}
         setSelectedStudent={setSelectedStudent}
         isSyncing={isSyncing}
-        onRefresh={!isSetupOpen && !isSignedOutLock && data.length > 0 ? () => loadAllData(true) : null}
+        onRefresh={!isSetupOpen && !isDriveAuthRequired && data.length > 0 ? () => loadAllData(true) : null}
         config={config}
         activeProfile={activeProfile}
         profiles={multiConfig.profiles}
@@ -1376,8 +1392,8 @@ const TutorDashApp = () => {
         onOpenSettings={openCardsSetup}
         onOpenLinksModal={() => setShowLinksModal(true)}
         showStickyName={showStickyName}
-        showActions={hasLgpdConsent && !isSetupOpen && !isSignedOutLock && data.length > 0}
-        showPeriodSelector={hasLgpdConsent && !isSetupOpen && !isSignedOutLock && data.length > 0}
+        showActions={hasLgpdConsent && !isSetupOpen && !isDriveAuthRequired && data.length > 0}
+        showPeriodSelector={hasLgpdConsent && !isSetupOpen && !isDriveAuthRequired && data.length > 0}
         hasLgpdConsent={hasLgpdConsent}
         privacyMode={privacyMode}
         onTogglePrivacyMode={handleTogglePrivacyMode}
@@ -1411,12 +1427,13 @@ const TutorDashApp = () => {
       )}
 
       <main className={`w-full ${selectedTurma ? 'px-2 sm:px-4 lg:px-6 py-4' : 'px-4 sm:px-6 lg:px-8 xl:px-10 2xl:px-12 py-6'}`}>
-        {!hasLgpdConsent || isSignedOutLock || isSetupOpen || data.length === 0 ? (
+        {!hasLgpdConsent || isDriveAuthRequired || isSetupOpen || data.length === 0 ? (
           <OnboardingLoginView
             hasLgpdConsent={hasLgpdConsent}
             isSetupOpen={isSetupOpen}
-            hasActiveDashboard={!isSignedOutLock && data.length > 0}
-            justSignedOut={isSignedOutLock}
+            hasActiveDashboard={!isDriveAuthRequired && data.length > 0}
+            isDriveAuthLocked={isDriveAuthRequired}
+            justSignedOut={isSignedOutLock && !googleAuth.isConnected}
             hideConnectedAuthInBar={true}
             onEnterSetup={openCardsSetup}
             onBackToLogin={() => {
@@ -1428,6 +1445,21 @@ const TutorDashApp = () => {
               setIsSetupOpen(false);
             }}
             onGoogleSignOut={handleGoogleSignOut}
+            onClearDriveLockAndLinks={() => {
+              writeSignedOutState(false);
+              setIsSignedOutLock(false);
+              saveProfile(activeProfile, {
+                studentsUrl: '',
+                notesUrl: '',
+                provaUrl: '',
+                conceitoUrl: '',
+                formLink: '',
+                disciplinaUrl: '',
+                itinerarioUrl: '',
+                customLinks: [],
+                sheetLabels: {},
+              });
+            }}
             activeProfile={activeProfile}
             profiles={multiConfig.profiles}
             changeProfile={changeProfile}
@@ -1435,12 +1467,14 @@ const TutorDashApp = () => {
             deleteProfile={deleteProfile}
             renameProfile={renameProfile}
             onLoad={(savedConfig) => {
+              if (isDriveAuthRequired) return;
+              writeSignedOutState(false);
               setIsSignedOutLock(false);
               setIsLaunchingSetup(true);
               loadAllData(false, savedConfig);
             }}
             isLoading={isLoading || isLaunchingSetup}
-            hasSavedStudentsUrl={Boolean(config.studentsUrl) && !isSignedOutLock}
+            hasSavedStudentsUrl={Boolean(config.studentsUrl) && !isDriveAuthRequired}
             sharedComputerMode={sharedComputerMode}
             onToggleSharedComputerMode={handleToggleSharedComputerMode}
             onRevokeConsent={handleRevokeConsent}
@@ -1688,7 +1722,7 @@ const TutorDashApp = () => {
           </div>
         )}
 
-        {!hasLgpdConsent || isSignedOutLock || isSetupOpen || data.length === 0 ? (
+        {!hasLgpdConsent || isDriveAuthRequired || isSetupOpen || data.length === 0 ? (
           <footer className={`mt-10 border-t border-slate-200 pt-8 flex flex-col items-center text-center gap-4 ${!hasLgpdConsent ? 'pb-32' : 'pb-4'}`}>
             <p className="text-slate-500 font-medium max-w-md text-sm">
               Tem alguma dúvida ou encontrou um problema? Nossa equipe de desenvolvimento está pronta para ajudar.
