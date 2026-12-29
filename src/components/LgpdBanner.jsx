@@ -28,8 +28,10 @@ const LgpdBanner = ({ onAccept }) => {
   return (
     <>
       <div
-        className={`fixed bottom-0 left-0 right-0 z-[100] bg-white border-t border-slate-200 shadow-[0_-10px_40px_-10px_rgba(0,0,0,0.1)] transition-opacity duration-500 ease-in-out ${
-          isVisible && !isFadingOut ? 'opacity-100' : 'opacity-0'
+        className={`fixed bottom-0 left-0 right-0 z-[100] bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-10px_40px_-10px_rgba(0,0,0,0.1)] transition-all duration-300 ease-out ${
+          isVisible && !isFadingOut
+            ? 'opacity-100 translate-y-0'
+            : 'opacity-0 translate-y-4 pointer-events-none'
         }`}
       >
         <div className="w-full px-6 md:px-8 py-5 md:py-6 flex flex-col md:flex-row items-center gap-5">

@@ -1,0 +1,337 @@
+// src/components/OnboardingLoginView.test.jsx
+// Testes abrangentes da tela unificada de Login + Inserção de Arquivos por Cards ("+")
+
+import React from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import OnboardingLoginView from './OnboardingLoginView';
+import * as api from '../services/api';
+import {
+  __setGoogleAuthForTests,
+  clearGoogleAuthSession,
+  setCustomGoogleClientId,
+  setCustomGoogleApiKey,
+} from '../services/googleAuth';
+
+const emptyProfiles = {
+  Principal: {
+    studentsUrl: '',
+    notesUrl: '',
+    provaUrl: '',
+    conceitoUrl: '',
+    formLink: '',
+    disciplinaUrl: '',
+    itinerarioUrl: '',
+    customLinks: [],
+  },
+};
+
+const defaultProps = {
+  hasLgpdConsent: false,
+  isSetupOpen: false,
+  onEnterSetup: vi.fn(),
+  onBackToLogin: vi.fn(),
+  activeProfile: 'Principal',
+  profiles: emptyProfiles,
+  changeProfile: vi.fn(),
+  saveProfile: vi.fn(),
+  deleteProfile: vi.fn(),
+  renameProfile: vi.fn(),
+  onLoad: vi.fn(),
+  isLoading: false,
+  hasSavedStudentsUrl: false,
+  sharedComputerMode: false,
+  onToggleSharedComputerMode: vi.fn(),
+  onRevokeConsent: vi.fn(),
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  setCustomGoogleClientId('');
+  setCustomGoogleApiKey('');
+  clearGoogleAuthSession();
+});
+
+describe('OnboardingLoginView — Estágio 1 (Pré-consentimento LGPD)', () => {
+  it('renderiza tela estilo login com links legais e os 3 cards pedagógicos sem botão Entrar', () => {
+    render(<OnboardingLoginView {...defaultProps} hasLgpdConsent={false} />);
+
+    expect(screen.getByRole('heading', { name: 'TutorDash' })).toBeInTheDocument();
+    expect(screen.getByText(/painel pedagógico de acompanhamento escolar/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /política de privacidade/i })).toHaveAttribute('href', '/privacidade');
+    expect(screen.getByRole('link', { name: /termos de serviço/i })).toHaveAttribute('href', '/termos');
+
+    // 3 cards pedagógicos visíveis
+    expect(screen.getByText('Acompanhamento de Turmas')).toBeInTheDocument();
+    expect(screen.getByText('Apoio à Tutoria')).toBeInTheDocument();
+    expect(screen.getByText('Relatórios e Análises')).toBeInTheDocument();
+
+    // Ainda não mostra botão Entrar nem os cards "+"
+    expect(screen.queryByRole('button', { name: /^entrar$/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/conecte os arquivos do período/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('OnboardingLoginView — Estágio 2 (Pós-consentimento → Botão Entrar)', () => {
+  it('mantém a mesma aparência da tela de login e exibe o botão Entrar', () => {
+    const onEnterSetup = vi.fn();
+    render(
+      <OnboardingLoginView
+        {...defaultProps}
+        hasLgpdConsent={true}
+        isSetupOpen={false}
+        onEnterSetup={onEnterSetup}
+      />
+    );
+
+    // Mesma estrutura visual mantida
+    expect(screen.getByRole('heading', { name: 'TutorDash' })).toBeInTheDocument();
+    expect(screen.getByText('Acompanhamento de Turmas')).toBeInTheDocument();
+    expect(screen.getByText('Apoio à Tutoria')).toBeInTheDocument();
+    expect(screen.getByText('Relatórios e Análises')).toBeInTheDocument();
+
+    // Botão Entrar presente e funcional
+    const enterBtn = screen.getByRole('button', { name: /entrar/i });
+    expect(enterBtn).toBeInTheDocument();
+    fireEvent.click(enterBtn);
+    expect(onEnterSetup).toHaveBeenCalledTimes(1);
+  });
+
+  it('permite alternar Modo Computador Compartilhado na tela de login', () => {
+    const onToggleSharedComputerMode = vi.fn();
+    render(
+      <OnboardingLoginView
+        {...defaultProps}
+        hasLgpdConsent={true}
+        isSetupOpen={false}
+        sharedComputerMode={false}
+        onToggleSharedComputerMode={onToggleSharedComputerMode}
+      />
+    );
+
+    const checkbox = screen.getByLabelText(/estou em computador compartilhado/i);
+    fireEvent.click(checkbox);
+    expect(onToggleSharedComputerMode).toHaveBeenCalledWith(true);
+  });
+
+  it('exibe carregamento automático para usuário recorrente com planilhas salvas', () => {
+    render(
+      <OnboardingLoginView
+        {...defaultProps}
+        hasLgpdConsent={true}
+        isSetupOpen={false}
+        hasSavedStudentsUrl={true}
+        isLoading={true}
+      />
+    );
+
+    expect(screen.getByText(/carregando suas turmas/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /gerenciar arquivos do período/i })).toBeInTheDocument();
+  });
+});
+
+describe('OnboardingLoginView — Estágio 3 (Cards com "+" no topo)', () => {
+  it('recolhe os 3 cards informativos e exibe os 5 cards com "+" no topo da tela', () => {
+    render(
+      <OnboardingLoginView
+        {...defaultProps}
+        hasLgpdConsent={true}
+        isSetupOpen={true}
+      />
+    );
+
+    expect(screen.queryByText('Acompanhamento de Turmas')).not.toBeInTheDocument();
+    expect(screen.getByText(/conecte os arquivos do período/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /adicionar planilha de tutoria/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /adicionar mapão sed/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /adicionar prova paulista/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /adicionar planilha de anotações/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /adicionar formulário \(forms\)/i })).toBeInTheDocument();
+
+    // Botão Abrir Painel desabilitado enquanto Tutoria não foi preenchida
+    expect(screen.getByRole('button', { name: /abrir painel/i })).toBeDisabled();
+  });
+
+  it('abre painel inline ao clicar em um card "+", valida link, salva e habilita Abrir Painel', () => {
+    const saveProfile = vi.fn();
+    const onLoad = vi.fn();
+
+    render(
+      <OnboardingLoginView
+        {...defaultProps}
+        hasLgpdConsent={true}
+        isSetupOpen={true}
+        saveProfile={saveProfile}
+        onLoad={onLoad}
+      />
+    );
+
+    // Clica no card "+" da Planilha de Tutoria
+    fireEvent.click(screen.getByRole('button', { name: /adicionar planilha de tutoria/i }));
+
+    const input = screen.getByLabelText(/link para planilha de tutoria/i);
+    expect(input).toBeInTheDocument();
+
+    // Testa URL inválida primeiro
+    fireEvent.change(input, { target: { value: 'link invalido' } });
+    expect(screen.getByText(/insira um link web válido/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /abrir painel/i })).toBeDisabled();
+
+    // Cola link válido do Google Sheets e confirma
+    const validUrl = 'https://docs.google.com/spreadsheets/d/1ABCdefGHIjklMNO/edit';
+    fireEvent.change(input, { target: { value: validUrl } });
+    expect(screen.getByText(/planilha google sheets verificada e pronta/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /confirmar/i }));
+
+    expect(saveProfile).toHaveBeenCalledWith(
+      'Principal',
+      expect.objectContaining({ studentsUrl: validUrl })
+    );
+    expect(screen.getByText('1/5 conectados')).toBeInTheDocument();
+
+    // Agora Abrir Painel está habilitado
+    const openBtn = screen.getByRole('button', { name: /abrir painel/i });
+    expect(openBtn).not.toBeDisabled();
+    fireEvent.click(openBtn);
+
+    expect(onLoad).toHaveBeenCalledWith(
+      expect.objectContaining({ studentsUrl: validUrl })
+    );
+  });
+
+  it('detecta planilha unificada automaticamente e oculta o card de Planilha de Anotações', async () => {
+    const unifiedUrl = 'https://docs.google.com/spreadsheets/d/UNIFIED_SHEET_ID/edit';
+    const inspectSpy = vi.spyOn(api, 'inspectStudentsSpreadsheetFormat').mockResolvedValue(true);
+    const isUnifiedSpy = vi.spyOn(api, 'isUnifiedStudentsUrl').mockReturnValue(false);
+
+    const profiles = {
+      Principal: {
+        ...emptyProfiles.Principal,
+        studentsUrl: unifiedUrl,
+        notesUrl: 'https://sheet.example/old-notes',
+      },
+    };
+    const saveProfile = vi.fn();
+    const onLoad = vi.fn();
+
+    render(
+      <OnboardingLoginView
+        {...defaultProps}
+        hasLgpdConsent={true}
+        isSetupOpen={true}
+        profiles={profiles}
+        saveProfile={saveProfile}
+        onLoad={onLoad}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /planilha de anotações/i })).not.toBeInTheDocument();
+    });
+    expect(screen.getByText(/planilha unificada detectada na tutoria/i)).toBeInTheDocument();
+    expect(screen.getByText('1/4 conectados')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /abrir painel/i }));
+    expect(saveProfile).toHaveBeenCalledWith(
+      'Principal',
+      expect.objectContaining({ studentsUrl: unifiedUrl, notesUrl: '' })
+    );
+
+    inspectSpy.mockRestore();
+    isUnifiedSpy.mockRestore();
+  });
+
+  it('permite expandir planilhas complementares e adicionar links rápidos', () => {
+    const saveProfile = vi.fn();
+    render(
+      <OnboardingLoginView
+        {...defaultProps}
+        hasLgpdConsent={true}
+        isSetupOpen={true}
+        saveProfile={saveProfile}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /planilhas complementares e atalhos rápidos/i }));
+
+    expect(screen.getByRole('button', { name: /adicionar descritores prova paulista/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /adicionar itinerário digital/i })).toBeInTheDocument();
+
+    const quickLinksCard = screen.getByRole('button', { name: /adicionar links rápidos/i });
+    fireEvent.click(quickLinksCard);
+
+    fireEvent.change(screen.getByPlaceholderText(/ex: drive 6º ano/i), {
+      target: { value: 'Drive 7º Ano' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('https://...'), {
+      target: { value: 'https://drive.google.com/drive/my-drive' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^adicionar$/i }));
+
+    expect(saveProfile).toHaveBeenCalledWith(
+      'Principal',
+      expect.objectContaining({
+        customLinks: [
+          expect.objectContaining({
+            title: 'Drive 7º Ano',
+            url: 'https://drive.google.com/drive/my-drive',
+          }),
+        ],
+      })
+    );
+  });
+
+  it('exibe botão Selecionar do Google Drive no editor inline quando Google Picker está ativo', () => {
+    setCustomGoogleClientId('1234567890-abc.apps.googleusercontent.com');
+    setCustomGoogleApiKey('AIzaPickerKey');
+
+    const { rerender } = render(
+      <OnboardingLoginView
+        {...defaultProps}
+        hasLgpdConsent={true}
+        isSetupOpen={true}
+      />
+    );
+
+    act(() => {
+      __setGoogleAuthForTests({
+        accessToken: 'tok-123',
+        email: 'coordenacao@escola.sp.gov.br',
+        expiresAt: Date.now() + 3600_000,
+      });
+    });
+
+    rerender(
+      <OnboardingLoginView
+        {...defaultProps}
+        hasLgpdConsent={true}
+        isSetupOpen={true}
+      />
+    );
+
+    expect(screen.getByText('coordenacao@escola.sp.gov.br')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /adicionar planilha de tutoria/i }));
+    expect(screen.getByRole('button', { name: /selecionar do google drive/i })).toBeInTheDocument();
+  });
+
+  it('permite criar novo período inline no topo da tela de arquivos', () => {
+    const changeProfile = vi.fn();
+    render(
+      <OnboardingLoginView
+        {...defaultProps}
+        hasLgpdConsent={true}
+        isSetupOpen={true}
+        changeProfile={changeProfile}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /novo período/i }));
+    const input = screen.getByPlaceholderText('Ex: Ensino Médio');
+    fireEvent.change(input, { target: { value: 'Ensino Médio' } });
+    fireEvent.click(screen.getByRole('button', { name: /^salvar$/i }));
+
+    expect(changeProfile).toHaveBeenCalledWith('Ensino Médio');
+  });
+});

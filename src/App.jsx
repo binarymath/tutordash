@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { AlertCircle, X, ShieldAlert, Lock, Settings, Loader2, BarChart3, Users, BookOpen } from 'lucide-react';
+import { AlertCircle, X, ShieldAlert, Lock, Settings, Loader2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { normalizeName, parseGrade, formatDisciplina, toScale10, getSerieFromTurma, formatTurma, resolveStudentActiveTurma, isStudentActive, getBimestreNum, formatPeriodLongLabel } from './utils/helpers';
@@ -33,7 +33,7 @@ import { useItinerario } from './hooks/useItinerario';
 import ConfigModal    from './components/ConfigModal';
 import LinksModal     from './components/LinksModal';
 import Header         from './components/Header';
-import EmptyState     from './components/EmptyState';
+import OnboardingLoginView from './components/OnboardingLoginView';
 import Dashboard      from './components/Dashboard';
 import StudentProfile from './components/StudentProfile';
 import ClassProfile   from './components/ClassProfile';
@@ -259,12 +259,14 @@ const TutorDashApp = () => {
       console.warn('Erro ao limpar dados locais', e);
     }
     setHasLgpdConsent(false);
+    setIsSetupOpen(false);
     setSharedComputerModeState(false);
     setPrivacyMode(false);
     setShowSettings(false);
     window.location.reload();
   }, [queryClient]);
 
+  const [isSetupOpen,           setIsSetupOpen]           = useState(false);
   const [showSettings,          setShowSettings]          = useState(false);
   const [showLinksModal,         setShowLinksModal]        = useState(false);
   const [filterMode,            setFilterMode]            = useState('tutor');
@@ -625,6 +627,13 @@ const TutorDashApp = () => {
       setManualError(null);
     }
   }, [config.studentsUrl]);
+
+  // Se ocorrer erro ao carregar dados com tela ainda sem turmas, abre automaticamente os cards "+" para correção
+  useEffect(() => {
+    if (hasLgpdConsent && data.length === 0 && error) {
+      setIsSetupOpen(true);
+    }
+  }, [hasLgpdConsent, data.length, error]);
 
   const loadAllData = async (silent = false, overrideConfig = null) => {
     const targetStudentsUrl = (overrideConfig?.studentsUrl ?? config.studentsUrl ?? '').trim();
@@ -1326,12 +1335,13 @@ const TutorDashApp = () => {
         onRenameProfile={renameProfile}
         onCreateProfile={(novoNome) => {
           changeProfile(novoNome);
-          setShowSettings(true);
+          setIsSetupOpen(true);
         }}
         onOpenSettings={() => setShowSettings(true)}
         onOpenLinksModal={() => setShowLinksModal(true)}
         showStickyName={showStickyName}
         showActions={hasLgpdConsent && data.length > 0}
+        showPeriodSelector={hasLgpdConsent && data.length > 0}
         hasLgpdConsent={hasLgpdConsent}
         privacyMode={privacyMode}
         onTogglePrivacyMode={handleTogglePrivacyMode}
@@ -1363,63 +1373,25 @@ const TutorDashApp = () => {
       )}
 
       <main className={`w-full ${selectedTurma ? 'px-2 sm:px-4 lg:px-6 py-4' : 'px-4 sm:px-6 lg:px-8 xl:px-10 2xl:px-12 py-6'}`}>
-        {!hasLgpdConsent ? (
-          <section className="max-w-4xl mx-auto pt-6 pb-24 sm:pt-10 space-y-8">
-            <div className="bg-white rounded-3xl border border-slate-200/90 shadow-md p-6 sm:p-10 text-center space-y-4">
-              <h2 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900">
-                TutorDash
-              </h2>
-              <p className="text-base sm:text-lg font-semibold text-slate-700 max-w-2xl mx-auto">
-                Painel pedagógico de acompanhamento escolar
-              </p>
-              <p className="text-sm text-slate-600 leading-relaxed max-w-2xl mx-auto">
-                O TutorDash ajuda educadores, professores tutores e gestores escolares a consolidarem o desenvolvimento de suas turmas
-              </p>
-              <div className="pt-2 flex flex-wrap items-center justify-center gap-4 text-xs font-semibold text-slate-500">
-                <a href="/privacidade" className="text-blue-600 hover:text-blue-800 hover:underline">
-                  Política de Privacidade
-                </a>
-                <span>•</span>
-                <a href="/termos" className="text-blue-600 hover:text-blue-800 hover:underline">
-                  Termos de Serviço
-                </a>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-2">
-                <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center">
-                  <Users className="w-5 h-5" />
-                </div>
-                <h3 className="text-sm font-black text-slate-900">Acompanhamento de Turmas</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Visualize o panorama das turmas ao longo do ano letivo e identifique prioridades pedagógicas com clareza.
-                </p>
-              </div>
-
-              <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-2">
-                <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center">
-                  <BookOpen className="w-5 h-5" />
-                </div>
-                <h3 className="text-sm font-black text-slate-900">Apoio à Tutoria</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Centralize o acompanhamento dos estudantes para apoiar reuniões de orientação, conselhos e planos de ação.
-                </p>
-              </div>
-
-              <div className="bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs space-y-2">
-                <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center">
-                  <BarChart3 className="w-5 h-5" />
-                </div>
-                <h3 className="text-sm font-black text-slate-900">Relatórios e Análises</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Transforme planilhas escolares do Google Drive e Google Sheets em painéis visuais intuitivos e relatórios práticos para a equipe docente.
-                </p>
-              </div>
-            </div>
-          </section>
-        ) : data.length === 0 ? (
-          <EmptyState onLoad={loadAllData} isLoading={isLoading} canLoad={!!config.studentsUrl} onOpenSettings={() => setShowSettings(true)} />
+        {!hasLgpdConsent || data.length === 0 ? (
+          <OnboardingLoginView
+            hasLgpdConsent={hasLgpdConsent}
+            isSetupOpen={isSetupOpen}
+            onEnterSetup={() => setIsSetupOpen(true)}
+            onBackToLogin={() => setIsSetupOpen(false)}
+            activeProfile={activeProfile}
+            profiles={multiConfig.profiles}
+            changeProfile={changeProfile}
+            saveProfile={saveProfile}
+            deleteProfile={deleteProfile}
+            renameProfile={renameProfile}
+            onLoad={(savedConfig) => loadAllData(false, savedConfig)}
+            isLoading={isLoading}
+            hasSavedStudentsUrl={Boolean(config.studentsUrl)}
+            sharedComputerMode={sharedComputerMode}
+            onToggleSharedComputerMode={handleToggleSharedComputerMode}
+            onRevokeConsent={handleRevokeConsent}
+          />
         ) : (
           <div className="space-y-6">
             {selectedTurma ? (
@@ -1664,7 +1636,7 @@ const TutorDashApp = () => {
         )}
 
         {data.length === 0 ? (
-          <footer className={`mt-16 border-t border-slate-200 pt-8 flex flex-col items-center text-center gap-4 ${!hasLgpdConsent ? 'pb-32' : 'pb-4'}`}>
+          <footer className={`mt-10 border-t border-slate-200 pt-8 flex flex-col items-center text-center gap-4 ${!hasLgpdConsent ? 'pb-32' : 'pb-4'}`}>
             <p className="text-slate-500 font-medium max-w-md text-sm">
               Tem alguma dúvida ou encontrou um problema? Nossa equipe de desenvolvimento está pronta para ajudar.
             </p>
