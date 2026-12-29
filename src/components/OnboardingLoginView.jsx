@@ -58,7 +58,7 @@ const CUSTOM_LINKS_SOURCE = {
   key: 'customLinks',
   title: 'Links Rápidos',
   shortTitle: 'Atalhos',
-  badge: 'Atalhos',
+  badge: '',
   required: false,
   type: 'custom',
   accent: 'indigo',
@@ -82,7 +82,6 @@ const OnboardingLoginView = ({
   isSetupOpen = false,
   hasActiveDashboard = false,
   isDriveAuthLocked = false,
-  justSignedOut = false,
   hideConnectedAuthInBar = false,
   onEnterSetup,
   onBackToLogin,
@@ -465,13 +464,6 @@ const OnboardingLoginView = ({
                 </div>
               ) : (
                 <div className="max-w-sm mx-auto space-y-3.5 animate-fade-in-up">
-                  {(justSignedOut || isDriveAuthLocked) && (
-                    <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-sky-50 border border-sky-200 text-xs font-semibold text-sky-900">
-                      <Lock className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                      <span>Sessão desconectada — dados ocultados com segurança</span>
-                    </div>
-                  )}
-
                   <button
                     type="button"
                     onClick={onEnterSetup}
@@ -909,11 +901,7 @@ const OnboardingLoginView = ({
         </div>
       ) : (
       <>
-      <div
-        className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5 ${
-          isUnifiedSheet ? 'xl:grid-cols-4' : 'xl:grid-cols-5'
-        }`}
-      >
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         {visibleCoreSources.map((source) => (
           <FileSourceCard
             key={source.key}
@@ -941,7 +929,7 @@ const OnboardingLoginView = ({
         <div className="rounded-2xl bg-sky-50/80 border border-sky-200 px-4 py-2.5 flex items-center gap-2.5 text-xs font-semibold text-sky-900 animate-fade-in-up">
           <Sparkles className="w-4 h-4 text-sky-600 shrink-0" />
           <span>
-            Planilha unificada detectada na Tutoria: turmas, tutores e anotações já estão integrados em um único arquivo.
+            Planilha unificada detectada em Acompanhamento Tutoria: turmas, tutores e anotações já estão integrados em um único arquivo.
           </span>
         </div>
       )}
@@ -1324,7 +1312,7 @@ const OnboardingLoginView = ({
             </span>
           ) : !isCoreReady ? (
             <span className="text-[11px] font-semibold text-amber-700 text-center sm:text-right">
-              Adicione a <strong>Planilha de Tutoria</strong> para continuar
+              Adicione <strong>Acompanhamento Tutoria</strong> para continuar
             </span>
           ) : null}
           <button

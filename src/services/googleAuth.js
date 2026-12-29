@@ -573,6 +573,13 @@ export const openGoogleDrivePicker = async ({
       });
 
       const cleanOrigin = `${window.location.protocol}//${window.location.host}`;
+      const viewportW = typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1024;
+      const viewportH = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 700;
+      const horizontalMargin = viewportW < 640 ? 16 : 48;
+      const verticalMargin = viewportH < 640 ? 24 : 56;
+      const pickerWidth = Math.max(300, Math.min(1051, viewportW - horizontalMargin));
+      const pickerHeight = Math.max(340, Math.min(650, viewportH - verticalMargin));
+
       const builder = new pickerApi.PickerBuilder()
         .setTitle(title)
         .setLocale('pt-BR')
@@ -582,6 +589,10 @@ export const openGoogleDrivePicker = async ({
         .addView(sharedWithMeView)
         .addView(allDriveView)
         .addView(myDriveView);
+
+      if (typeof builder.setSize === 'function') {
+        builder.setSize(pickerWidth, pickerHeight);
+      }
 
       if (typeof builder.setOrigin === 'function') {
         builder.setOrigin(cleanOrigin);

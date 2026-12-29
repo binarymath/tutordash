@@ -129,18 +129,18 @@ describe('OnboardingLoginView — Estágio 2 (Pós-consentimento → Botão Entr
     expect(screen.getByRole('button', { name: /gerenciar arquivos do período/i })).toBeInTheDocument();
   });
 
-  it('exibe aviso de sessão desconectada e dados ocultados quando justSignedOut=true', () => {
+  it('mantém tela de login limpa sem atalho de carregamento direto quando bloqueado por saída', () => {
     render(
       <OnboardingLoginView
         {...defaultProps}
         hasLgpdConsent={true}
         isSetupOpen={false}
-        justSignedOut={true}
+        isDriveAuthLocked={true}
         hasSavedStudentsUrl={false}
       />
     );
 
-    expect(screen.getByText(/sessão desconectada — dados ocultados com segurança/i)).toBeInTheDocument();
+    expect(screen.queryByText(/sessão desconectada/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /entrar/i })).toBeInTheDocument();
     expect(screen.queryByText(/carregar planilhas já salvas diretamente/i)).not.toBeInTheDocument();
   });
@@ -190,7 +190,7 @@ describe('OnboardingLoginView — Estágio 2 (Pós-consentimento → Botão Entr
 });
 
 describe('OnboardingLoginView — Estágio 3 (Cards com "+" no topo)', () => {
-  it('recolhe os 3 cards informativos e exibe os 5 cards com "+" no topo da tela', () => {
+  it('recolhe os 3 cards informativos e exibe os 4 cards com "+" e apenas a tag Obrigatória em Acompanhamento Tutoria', () => {
     render(
       <OnboardingLoginView
         {...defaultProps}
@@ -201,13 +201,18 @@ describe('OnboardingLoginView — Estágio 3 (Cards com "+" no topo)', () => {
 
     expect(screen.queryByText('Acompanhamento de Turmas')).not.toBeInTheDocument();
     expect(screen.getByText(/conecte os arquivos do período/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /adicionar planilha de tutoria/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /adicionar mapão sed/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /adicionar acompanhamento tutoria/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /adicionar conselho de classe/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /adicionar prova paulista/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /adicionar planilha de anotações/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /adicionar formulário \(forms\)/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /adicionar formulário de anotações/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /planilha de anotações/i })).not.toBeInTheDocument();
 
-    // Botão Abrir Painel desabilitado enquanto Tutoria não foi preenchida
+    // Apenas a tag "Obrigatória" deve existir nos cards vazios (sem "Recomendada" ou "Opcional")
+    expect(screen.getByText('Obrigatória')).toBeInTheDocument();
+    expect(screen.queryByText(/recomendada/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/opcional/i)).not.toBeInTheDocument();
+
+    // Botão Abrir Painel desabilitado enquanto Acompanhamento Tutoria não foi preenchida
     expect(screen.getByRole('button', { name: /abrir painel/i })).toBeDisabled();
   });
 
@@ -225,10 +230,10 @@ describe('OnboardingLoginView — Estágio 3 (Cards com "+" no topo)', () => {
       />
     );
 
-    // Clica no card "+" da Planilha de Tutoria
-    fireEvent.click(screen.getByRole('button', { name: /adicionar planilha de tutoria/i }));
+    // Clica no card "+" de Acompanhamento Tutoria
+    fireEvent.click(screen.getByRole('button', { name: /adicionar acompanhamento tutoria/i }));
 
-    const input = screen.getByLabelText(/link para planilha de tutoria/i);
+    const input = screen.getByLabelText(/link para acompanhamento tutoria/i);
     expect(input).toBeInTheDocument();
 
     // Testa URL inválida primeiro
@@ -247,7 +252,7 @@ describe('OnboardingLoginView — Estágio 3 (Cards com "+" no topo)', () => {
       'Principal',
       expect.objectContaining({ studentsUrl: validUrl })
     );
-    expect(screen.getByText('1/5 conectados')).toBeInTheDocument();
+    expect(screen.getByText('1/4 conectados')).toBeInTheDocument();
 
     // Agora Abrir Painel está habilitado
     const openBtn = screen.getByRole('button', { name: /abrir painel/i });
@@ -259,7 +264,7 @@ describe('OnboardingLoginView — Estágio 3 (Cards com "+" no topo)', () => {
     );
   });
 
-  it('detecta planilha unificada automaticamente e oculta o card de Planilha de Anotações', async () => {
+  it('detecta planilha unificada automaticamente e limpa notesUrl legado ao abrir o painel', async () => {
     const unifiedUrl = 'https://docs.google.com/spreadsheets/d/UNIFIED_SHEET_ID/edit';
     const inspectSpy = vi.spyOn(api, 'inspectStudentsSpreadsheetFormat').mockResolvedValue(true);
     const isUnifiedSpy = vi.spyOn(api, 'isUnifiedStudentsUrl').mockReturnValue(false);
@@ -286,9 +291,8 @@ describe('OnboardingLoginView — Estágio 3 (Cards com "+" no topo)', () => {
     );
 
     await waitFor(() => {
-      expect(screen.queryByRole('button', { name: /planilha de anotações/i })).not.toBeInTheDocument();
+      expect(screen.getByText(/planilha unificada detectada em acompanhamento tutoria/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/planilha unificada detectada na tutoria/i)).toBeInTheDocument();
     expect(screen.getByText('1/4 conectados')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /abrir painel/i }));
@@ -371,7 +375,7 @@ describe('OnboardingLoginView — Estágio 3 (Cards com "+" no topo)', () => {
 
     expect(screen.getByText('coordenacao@escola.sp.gov.br')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /adicionar planilha de tutoria/i }));
+    fireEvent.click(screen.getByRole('button', { name: /adicionar acompanhamento tutoria/i }));
     expect(screen.getByRole('button', { name: /selecionar do google drive/i })).toBeInTheDocument();
   });
 
@@ -550,7 +554,7 @@ describe('OnboardingLoginView — Estágio 3 (Cards com "+" no topo)', () => {
 
     expect(screen.getByText(/arquivos ativos do período/i)).toBeInTheDocument();
     expect(screen.getByText(/base ativa/i)).toBeInTheDocument();
-    expect(screen.getByText('2/5 ativos')).toBeInTheDocument();
+    expect(screen.getByText('2/4 ativos')).toBeInTheDocument();
     expect(screen.getByText('TutorDash - Acompanhamento Tutoria')).toBeInTheDocument();
     expect(screen.getByText('Mapão SED 2026')).toBeInTheDocument();
 

@@ -174,6 +174,59 @@
   }
 }
 
+/* Google Drive Picker — centralização fixa e responsiva para diferentes tamanhos de tela */
+.picker-dialog-bg {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  background-color: rgba(15, 23, 42, 0.52) !important;
+  backdrop-filter: blur(4px) !important;
+  opacity: 1 !important;
+  z-index: 1999 !important;
+}
+
+.picker-dialog {
+  position: fixed !important;
+  top: 50% !important;
+  left: 50% !important;
+  transform: translate(-50%, -50%) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  margin: 0 !important;
+  max-width: calc(100vw - 24px) !important;
+  max-height: calc(100dvh - 24px) !important;
+  border-radius: 20px !important;
+  overflow: hidden !important;
+  box-shadow: 0 25px 70px rgba(15, 23, 42, 0.28) !important;
+  border: 1px solid rgba(226, 232, 240, 0.9) !important;
+  z-index: 2000 !important;
+}
+
+.picker-dialog-content {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+}
+
+.picker-dialog-content iframe {
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+  border: 0 !important;
+}
+
+@media (max-width: 640px) {
+  .picker-dialog {
+    width: calc(100vw - 16px) !important;
+    height: calc(100dvh - 24px) !important;
+    max-width: calc(100vw - 16px) !important;
+    max-height: calc(100dvh - 24px) !important;
+    border-radius: 16px !important;
+  }
+}
+
 @media print {
   /* Garante fundo 100% branco para não imprimir fundo temático da aplicação */
   html, body {
