@@ -1,4 +1,5 @@
 import { normalizeName, formatBimestre, formatTurma, formatDisciplina, expandSiglaDisciplina, toScale10 } from '../utils/helpers';
+import { classifyWorkbookContent } from '../utils/fileClassifier';
 import { getValidGoogleAccessToken, getGoogleAuthState, clearGoogleAuthSession, markGoogleConsentRequired, setGoogleScopeMode } from './googleAuth';
 
 
@@ -545,6 +546,23 @@ export const inspectStudentsSpreadsheetFormat = async (url) => {
     return isUnified;
   } catch {
     return false;
+  }
+};
+
+// Inspeciona o conteúdo (abas e cabeçalhos) de uma planilha para classificação automática
+// quando o nome do arquivo no Google Drive for genérico.
+export const inspectSpreadsheetType = async (url) => {
+  if (!url) return null;
+  const cleanUrl = String(url).trim();
+  if (!cleanUrl) return null;
+
+  try {
+    const arrayBuffer = await fetchSpreadsheetBuffer(cleanUrl, 'classificação automática');
+    const XLSX = await getXLSX();
+    const wb = XLSX.read(arrayBuffer, { type: 'array' });
+    return classifyWorkbookContent(wb, XLSX);
+  } catch {
+    return null;
   }
 };
 

@@ -42,7 +42,12 @@ import {
   ALL_SHEET_SOURCES,
 } from '../utils/sheetSources';
 import { sanitizeExternalUrl } from '../utils/helpers';
-import { isUnifiedStudentsUrl, inspectStudentsSpreadsheetFormat } from '../services/api';
+import { classifySelectedFiles } from '../utils/fileClassifier';
+import {
+  isUnifiedStudentsUrl,
+  inspectStudentsSpreadsheetFormat,
+  inspectSpreadsheetType,
+} from '../services/api';
 import {
   getGoogleAuthState,
   subscribeGoogleAuth,
@@ -120,6 +125,9 @@ const OnboardingLoginView = ({
   const [googleAuth, setGoogleAuth] = useState(() => getGoogleAuthState());
   const [isConnectingGoogle, setIsConnectingGoogle] = useState(false);
   const [pickingField, setPickingField] = useState(null);
+  const [isPickingBatch, setIsPickingBatch] = useState(false);
+  const [batchSummary, setBatchSummary] = useState('');
+  const [unmatchedFiles, setUnmatchedFiles] = useState([]);
   const [googleError, setGoogleError] = useState('');
   const [showOAuthSetup, setShowOAuthSetup] = useState(false);
   const [clientIdInput, setClientIdInput] = useState(() => getGoogleAuthState().clientId || '');
@@ -326,6 +334,91 @@ const OnboardingLoginView = ({
     }
   };
 
+  const handlePickMultipleFromDrive = async () => {
+    setGoogleError('');
+    setBatchSummary('');
+    setUnmatchedFiles([]);
+    setIsPickingBatch(true);
+    try {
+      const pickedFiles = await openGoogleDrivePicker({
+        title: 'Selecionar arquivos do período',
+        fileType: 'any',
+        multiSelect: true,
+      });
+
+      if (!Array.isArray(pickedFiles) || pickedFiles.length === 0) {
+        return;
+      }
+
+      const { matched, unmatched } = await classifySelectedFiles(pickedFiles, {
+        inspectContent: inspectSpreadsheetType,
+      });
+
+      const matchedEntries = Object.entries(matched);
+      if (matchedEntries.length > 0) {
+        const nextConfig = {
+          ...localConfig,
+          sheetLabels: { ...(localConfig.sheetLabels || {}) },
+        };
+
+        let touchedExtras = false;
+        for (const [fieldKey, file] of matchedEntries) {
+          nextConfig[fieldKey] = file.url;
+          if (file.name) {
+            nextConfig.sheetLabels[fieldKey] = file.name;
+          }
+          if (fieldKey === 'disciplinaUrl' || fieldKey === 'itinerarioUrl') {
+            touchedExtras = true;
+          }
+        }
+
+        persistConfig(nextConfig);
+        setSelectedField(null);
+        if (touchedExtras) {
+          setShowExtras(true);
+        }
+
+        setBatchSummary(
+          matchedEntries.length === 1
+            ? '1 arquivo identificado automaticamente no card.'
+            : `${matchedEntries.length} arquivos identificados automaticamente nos cards.`
+        );
+      }
+
+      if (unmatched.length > 0) {
+        setUnmatchedFiles(unmatched);
+      }
+    } catch (err) {
+      setGoogleError(err?.message || 'Não foi possível selecionar os arquivos no Google Drive.');
+    } finally {
+      setIsPickingBatch(false);
+    }
+  };
+
+  const handleAssignUnmatchedFile = (index, fieldKey) => {
+    if (!fieldKey) return;
+    const target = unmatchedFiles[index];
+    if (!target?.file?.url) return;
+
+    const nextConfig = {
+      ...localConfig,
+      [fieldKey]: target.file.url,
+      sheetLabels: {
+        ...(localConfig.sheetLabels || {}),
+        ...(target.file.name ? { [fieldKey]: target.file.name } : {}),
+      },
+    };
+    persistConfig(nextConfig);
+    if (fieldKey === 'disciplinaUrl' || fieldKey === 'itinerarioUrl') {
+      setShowExtras(true);
+    }
+    setUnmatchedFiles((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleDismissUnmatchedFile = (index) => {
+    setUnmatchedFiles((prev) => prev.filter((_, i) => i !== index));
+  };
+
   const handleAddCustomLink = (e) => {
     e.preventDefault();
     setCustomLinkError('');
@@ -361,6 +454,8 @@ const OnboardingLoginView = ({
     if (nome === activeProfile) return;
     if (saveProfile) saveProfile(activeProfile, localConfig);
     setSelectedField(null);
+    setBatchSummary('');
+    setUnmatchedFiles([]);
     if (changeProfile) changeProfile(nome);
   };
 
@@ -388,6 +483,12 @@ const OnboardingLoginView = ({
     selectedField === 'customLinks'
       ? CUSTOM_LINKS_SOURCE
       : ALL_SHEET_SOURCES.find((s) => s.key === selectedField) || null;
+
+  const isExtraSelected = Boolean(
+    selectedField &&
+      (selectedField === 'customLinks' || EXTRA_SHEET_SOURCES.some((s) => s.key === selectedField))
+  );
+  const isCoreSelected = Boolean(selectedSourceMeta && !isExtraSelected);
 
   const selectedValidation =
     selectedField && selectedField !== 'customLinks'
@@ -550,6 +651,256 @@ const OnboardingLoginView = ({
   // ───────────────────────────────────────────────────────────────────────────
   // ESTÁGIO 3 (Pós-"Entrar") — Cards com "+" na Parte Superior da Tela
   // ───────────────────────────────────────────────────────────────────────────
+  const inlineEditorPanel = selectedSourceMeta ? (
+    <div
+      role="region"
+      aria-label={`Configurar ${selectedSourceMeta.title}`}
+      className="bg-white rounded-3xl border-2 border-blue-200/90 shadow-lg shadow-blue-900/5 overflow-hidden animate-fade-in-up"
+    >
+      <div className="px-5 py-3.5 bg-gradient-to-r from-blue-50/70 via-slate-50/70 to-white border-b border-slate-100 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+            <Plus className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-sm font-black text-slate-900 truncate">
+              {selectedSourceMeta.title}
+            </h3>
+            <p className="text-[11px] text-slate-500 font-medium truncate">
+              {selectedSourceMeta.helperText}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setSelectedField(null)}
+          className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer shrink-0"
+          aria-label="Fechar painel de edição"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {selectedSourceMeta.key === 'customLinks' ? (
+        /* Editor Inline de Links Rápidos / Atalhos */
+        <div className="p-5 space-y-4">
+          <form onSubmit={handleAddCustomLink} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+            <div className="sm:col-span-4">
+              <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                Título do Atalho
+              </label>
+              <input
+                type="text"
+                value={newLinkTitle}
+                onChange={(e) => setNewLinkTitle(e.target.value)}
+                placeholder="Ex: Drive 6º Ano, SED..."
+                className="w-full bg-slate-50/70 border border-slate-200 rounded-xl py-2.5 px-3 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 font-medium"
+              />
+            </div>
+            <div className="sm:col-span-6">
+              <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                URL de Destino
+              </label>
+              <input
+                type="text"
+                value={newLinkUrl}
+                onChange={(e) => setNewLinkUrl(e.target.value)}
+                placeholder="https://..."
+                className="w-full bg-slate-50/70 border border-slate-200 rounded-xl py-2.5 px-3 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 font-medium"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <button
+                type="submit"
+                className="w-full inline-flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold py-2.5 px-3 rounded-xl shadow-xs transition-all cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Adicionar
+              </button>
+            </div>
+          </form>
+
+          {customLinkError && (
+            <p className="text-xs text-rose-600 font-semibold flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>{customLinkError}</span>
+            </p>
+          )}
+
+          {(localConfig.customLinks || []).length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {(localConfig.customLinks || []).map((link) => (
+                <div
+                  key={link.id}
+                  className="flex items-center justify-between p-3 bg-slate-50/70 border border-slate-200 rounded-xl"
+                >
+                  <div className="min-w-0 flex-1 pr-2">
+                    <p className="text-xs font-bold text-slate-800 truncate">{link.title}</p>
+                    <p className="text-[10px] text-slate-400 truncate">{link.url}</p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {sanitizeExternalUrl(link.url) && (
+                      <a
+                        href={sanitizeExternalUrl(link.url)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                        title="Abrir em nova aba"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveCustomLink(link.id)}
+                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                      title="Remover atalho"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-slate-400 text-center py-3 bg-slate-50/60 rounded-xl border border-dashed border-slate-200">
+              Nenhum atalho adicional cadastrado neste período.
+            </p>
+          )}
+        </div>
+      ) : (
+        /* Editor Inline de Planilha / Formulário */
+        <form onSubmit={handleConfirmField} className="p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            {selectedSourceMeta.pickerLabel && googleAuth.canUsePicker && (
+              <button
+                type="button"
+                onClick={() =>
+                  handlePickFromDrive(
+                    selectedSourceMeta.key,
+                    selectedSourceMeta.pickerLabel,
+                    selectedSourceMeta.type
+                  )
+                }
+                disabled={pickingField === selectedSourceMeta.key}
+                className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-bold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 hover:border-sky-300 shadow-2xs transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              >
+                {pickingField === selectedSourceMeta.key ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-sky-700" />
+                ) : (
+                  <FolderOpen className="w-4 h-4 text-sky-700" />
+                )}
+                <span>
+                  {pickingField === selectedSourceMeta.key
+                    ? 'Abrindo Drive...'
+                    : 'Selecionar do Google Drive'}
+                </span>
+              </button>
+            )}
+
+            {selectedSourceMeta.pickerLabel && !googleAuth.isConnected && googleAuth.hasClientId && (
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                disabled={isConnectingGoogle}
+                className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-all cursor-pointer whitespace-nowrap"
+              >
+                {isConnectingGoogle ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FolderOpen className="w-4 h-4" />
+                )}
+                <span>Conectar Google Drive</span>
+              </button>
+            )}
+
+            <div className="relative flex-1 min-w-0">
+              <input
+                ref={inputRef}
+                type="text"
+                value={localConfig[selectedSourceMeta.key] || ''}
+                onChange={(e) => updateSheetUrl(selectedSourceMeta.key, e.target.value)}
+                placeholder={selectedSourceMeta.placeholder}
+                aria-label={`Link para ${selectedSourceMeta.title}`}
+                className={`w-full bg-white border rounded-xl py-3 pl-4 pr-11 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all font-medium ${
+                  selectedValidation.status === 'valid'
+                    ? 'border-blue-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
+                    : selectedValidation.status === 'invalid'
+                    ? 'border-rose-300 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10'
+                    : 'border-slate-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
+                }`}
+              />
+              {selectedValidation.status === 'valid' && (
+                <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-blue-50 text-blue-600">
+                  <CheckCircle2 className="w-4 h-4" />
+                </div>
+              )}
+              {selectedValidation.status === 'invalid' && (
+                <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-rose-50 text-rose-600">
+                  <AlertCircle className="w-4 h-4" />
+                </div>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              className="shrink-0 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer"
+            >
+              Confirmar
+            </button>
+          </div>
+
+          {/* Feedback de validação / nome do arquivo */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              {localConfig.sheetLabels?.[selectedSourceMeta.key] && (
+                <p className="text-[11px] text-sky-700 font-semibold flex items-center gap-1.5">
+                  <FolderOpen className="w-3.5 h-3.5 shrink-0 text-sky-600" />
+                  <span className="truncate">
+                    {selectedSourceMeta.type === 'form' ? 'Formulário vinculado' : 'Planilha vinculada'}:{' '}
+                    {localConfig.sheetLabels[selectedSourceMeta.key]}
+                  </span>
+                </p>
+              )}
+              {selectedValidation.status === 'valid' && !localConfig.sheetLabels?.[selectedSourceMeta.key] && (
+                <p className="text-[11px] text-blue-700 font-medium flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-blue-600" />
+                  <span>{selectedValidation.message}</span>
+                </p>
+              )}
+              {selectedValidation.status === 'invalid' && (
+                <p className="text-[11px] text-rose-600 font-medium flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-500" />
+                  <span>{selectedValidation.message}</span>
+                </p>
+              )}
+              {selectedValidation.status === 'valid' &&
+                !localConfig.sheetLabels?.[selectedSourceMeta.key] &&
+                googleAuth.canUsePicker &&
+                googleAuth.isMinimalScope &&
+                String(localConfig[selectedSourceMeta.key] || '').includes('docs.google.com/spreadsheets') && (
+                  <p className="text-[11px] text-amber-700 font-medium mt-1">
+                    Link colado manualmente: se a planilha for privada, clique em{' '}
+                    <strong>Selecionar do Google Drive</strong> para liberar o acesso seguro.
+                  </p>
+                )}
+            </div>
+
+            {localConfig[selectedSourceMeta.key] && (
+              <button
+                type="button"
+                onClick={() => handleClearField(selectedSourceMeta.key)}
+                className="text-xs font-bold text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
+              >
+                Remover link
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+    </div>
+  ) : null;
+
   return (
     <section
       aria-label="Conexão de arquivos do período"
@@ -630,36 +981,57 @@ const OnboardingLoginView = ({
                 {isDriveAuthLocked
                   ? 'Os arquivos e dados do painel permanecem ocultos enquanto o Google Drive estiver desconectado.'
                   : hasActiveDashboard
-                  ? 'Visualize as planilhas e formulários ativos neste período, adicione novos arquivos nos cards + ou substitua qualquer fonte.'
-                  : <>Clique nos cards com <strong>+</strong> abaixo para escolher planilhas do Google Drive ou colar o link.</>}
+                  ? 'Visualize as planilhas e formulários ativos neste período, adicione novos arquivos nos cards + ou selecione vários de uma vez.'
+                  : <>Selecione todos os arquivos de uma vez no Drive ou clique nos cards com <strong>+</strong> abaixo.</>}
               </p>
             </div>
           </div>
 
-          {/* Ação Compacta do Google Drive (Planilhas Privadas) */}
+          {/* Ação Compacta do Google Drive (Planilhas Privadas + Seleção Múltipla) */}
           <div className="flex items-center gap-2 flex-wrap shrink-0">
             {googleAuth.isConnected ? (
-              hideConnectedAuthInBar ? (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50/80 border border-sky-200/80 text-xs font-bold text-sky-800">
-                  <span className="w-1.5 h-1.5 rounded-full bg-sky-500 shrink-0" />
-                  <span>Google Drive pronto</span>
-                </span>
-              ) : (
-                <div className="inline-flex items-center gap-2 bg-sky-50 border border-sky-200 rounded-xl px-3 py-1.5">
-                  <span className="w-2 h-2 rounded-full bg-sky-500 shrink-0" />
-                  <span className="text-xs font-bold text-sky-900 max-w-[200px] truncate">
-                    {googleAuth.email || 'Google Drive conectado'}
-                  </span>
+              <>
+                {googleAuth.canUsePicker && !isDriveAuthLocked && (
                   <button
                     type="button"
-                    onClick={() => (onGoogleSignOut ? onGoogleSignOut() : signOutGoogle())}
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 hover:text-rose-600 bg-white hover:bg-rose-50 px-2 py-0.5 rounded-lg border border-slate-200 transition-colors cursor-pointer"
+                    onClick={handlePickMultipleFromDrive}
+                    disabled={isPickingBatch || Boolean(pickingField)}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 disabled:opacity-60 shadow-sm shadow-blue-600/20 transition-all cursor-pointer"
+                    title="Selecionar várias planilhas e formulários de uma só vez no Google Drive"
                   >
-                    <LogOut className="w-3 h-3" />
-                    Sair
+                    {isPickingBatch ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <FolderOpen className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isPickingBatch ? 'Identificando arquivos...' : 'Selecionar Arquivos do Drive'}</span>
                   </button>
-                </div>
-              )
+                )}
+
+                {!hideConnectedAuthInBar && (
+                  <div className="inline-flex items-center gap-2 bg-sky-50 border border-sky-200 rounded-xl px-3 py-1.5">
+                    <span className="w-2 h-2 rounded-full bg-sky-500 shrink-0" />
+                    <span className="text-xs font-bold text-sky-900 max-w-[200px] truncate">
+                      {googleAuth.email || 'Google Drive conectado'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => (onGoogleSignOut ? onGoogleSignOut() : signOutGoogle())}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 hover:text-rose-600 bg-white hover:bg-rose-50 px-2 py-0.5 rounded-lg border border-slate-200 transition-colors cursor-pointer"
+                    >
+                      <LogOut className="w-3 h-3" />
+                      Sair
+                    </button>
+                  </div>
+                )}
+
+                {hideConnectedAuthInBar && !googleAuth.canUsePicker && (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50/80 border border-sky-200/80 text-xs font-bold text-sky-800">
+                    <span className="w-1.5 h-1.5 rounded-full bg-sky-500 shrink-0" />
+                    <span>Google Drive pronto</span>
+                  </span>
+                )}
+              </>
             ) : googleAuth.hasClientId ? (
               <button
                 type="button"
@@ -924,6 +1296,99 @@ const OnboardingLoginView = ({
         ))}
       </div>
 
+      {/* Resumo breve da identificação automática em lote */}
+      {batchSummary && (
+        <div className="rounded-2xl bg-blue-50/80 border border-blue-200 px-4 py-2.5 flex items-center justify-between gap-3 text-xs font-semibold text-blue-900 animate-fade-in-up">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
+            <span>{batchSummary}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBatchSummary('')}
+            className="p-1 text-blue-500 hover:text-blue-800 rounded-lg transition-colors cursor-pointer"
+            aria-label="Fechar resumo da seleção"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Revisão manual apenas se algum arquivo selecionado em lote não foi identificado ou duplicou */}
+      {unmatchedFiles.length > 0 && (
+        <div
+          role="region"
+          aria-label="Atribuir arquivos não identificados"
+          className="bg-white rounded-2xl border border-amber-200 shadow-xs p-4 space-y-3 animate-fade-in-up"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                {unmatchedFiles.length === 1
+                  ? '1 arquivo precisa de confirmação manual do card:'
+                  : `${unmatchedFiles.length} arquivos precisam de confirmação manual do card:`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setUnmatchedFiles([])}
+              className="text-[11px] font-bold text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              Ignorar todos
+            </button>
+          </div>
+          <div className="space-y-2">
+            {unmatchedFiles.map((item, idx) => (
+              <div
+                key={`${item.file.id || item.file.url}-${idx}`}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200/80"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-800 truncate">
+                    {item.file.name || item.file.url}
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    {item.reason === 'duplicate'
+                      ? 'Outro arquivo do mesmo tipo já foi alocado nesta seleção.'
+                      : 'Nome genérico não reconhecido automaticamente.'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <select
+                    aria-label={`Escolher card para ${item.file.name || 'arquivo'}`}
+                    defaultValue=""
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        handleAssignUnmatchedFile(idx, e.target.value);
+                      }
+                    }}
+                    className="bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none focus:border-blue-500 cursor-pointer"
+                  >
+                    <option value="" disabled>
+                      Escolher card...
+                    </option>
+                    {ALL_SHEET_SOURCES.map((src) => (
+                      <option key={src.key} value={src.key}>
+                        {src.title}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => handleDismissUnmatchedFile(idx)}
+                    className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                    aria-label={`Ignorar ${item.file.name || 'arquivo'}`}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Aviso de planilha unificada (quando detectada automaticamente) */}
       {isUnifiedSheet && (
         <div className="rounded-2xl bg-sky-50/80 border border-sky-200 px-4 py-2.5 flex items-center gap-2.5 text-xs font-semibold text-sky-900 animate-fade-in-up">
@@ -934,262 +1399,20 @@ const OnboardingLoginView = ({
         </div>
       )}
 
-      {/* PAINEL INLINE FOCADO (abre suavemente abaixo da grade ao clicar em um Card "+") */}
-      {selectedSourceMeta && (
-        <div
-          role="region"
-          aria-label={`Configurar ${selectedSourceMeta.title}`}
-          className="bg-white rounded-3xl border-2 border-blue-200/90 shadow-lg shadow-blue-900/5 overflow-hidden animate-fade-in-up"
-        >
-          <div className="px-5 py-3.5 bg-gradient-to-r from-blue-50/70 via-slate-50/70 to-white border-b border-slate-100 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
-                <Plus className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-sm font-black text-slate-900 truncate">
-                  {selectedSourceMeta.title}
-                </h3>
-                <p className="text-[11px] text-slate-500 font-medium truncate">
-                  {selectedSourceMeta.helperText}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSelectedField(null)}
-              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer shrink-0"
-              aria-label="Fechar painel de edição"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {selectedSourceMeta.key === 'customLinks' ? (
-            /* Editor Inline de Links Rápidos / Atalhos */
-            <div className="p-5 space-y-4">
-              <form onSubmit={handleAddCustomLink} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-                <div className="sm:col-span-4">
-                  <label className="text-[11px] font-bold text-slate-600 block mb-1">
-                    Título do Atalho
-                  </label>
-                  <input
-                    type="text"
-                    value={newLinkTitle}
-                    onChange={(e) => setNewLinkTitle(e.target.value)}
-                    placeholder="Ex: Drive 6º Ano, SED..."
-                    className="w-full bg-slate-50/70 border border-slate-200 rounded-xl py-2.5 px-3 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 font-medium"
-                  />
-                </div>
-                <div className="sm:col-span-6">
-                  <label className="text-[11px] font-bold text-slate-600 block mb-1">
-                    URL de Destino
-                  </label>
-                  <input
-                    type="text"
-                    value={newLinkUrl}
-                    onChange={(e) => setNewLinkUrl(e.target.value)}
-                    placeholder="https://..."
-                    className="w-full bg-slate-50/70 border border-slate-200 rounded-xl py-2.5 px-3 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 font-medium"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <button
-                    type="submit"
-                    className="w-full inline-flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold py-2.5 px-3 rounded-xl shadow-xs transition-all cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Adicionar
-                  </button>
-                </div>
-              </form>
-
-              {customLinkError && (
-                <p className="text-xs text-rose-600 font-semibold flex items-center gap-1.5">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span>{customLinkError}</span>
-                </p>
-              )}
-
-              {(localConfig.customLinks || []).length > 0 ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {(localConfig.customLinks || []).map((link) => (
-                    <div
-                      key={link.id}
-                      className="flex items-center justify-between p-3 bg-slate-50/70 border border-slate-200 rounded-xl"
-                    >
-                      <div className="min-w-0 flex-1 pr-2">
-                        <p className="text-xs font-bold text-slate-800 truncate">{link.title}</p>
-                        <p className="text-[10px] text-slate-400 truncate">{link.url}</p>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        {sanitizeExternalUrl(link.url) && (
-                          <a
-                            href={sanitizeExternalUrl(link.url)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                            title="Abrir em nova aba"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </a>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveCustomLink(link.id)}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                          title="Remover atalho"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-xs text-slate-400 text-center py-3 bg-slate-50/60 rounded-xl border border-dashed border-slate-200">
-                  Nenhum atalho adicional cadastrado neste período.
-                </p>
-              )}
-            </div>
-          ) : (
-            /* Editor Inline de Planilha / Formulário */
-            <form onSubmit={handleConfirmField} className="p-5 space-y-3">
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                {selectedSourceMeta.pickerLabel && googleAuth.canUsePicker && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handlePickFromDrive(
-                        selectedSourceMeta.key,
-                        selectedSourceMeta.pickerLabel,
-                        selectedSourceMeta.type
-                      )
-                    }
-                    disabled={pickingField === selectedSourceMeta.key}
-                    className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-bold text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 hover:border-sky-300 shadow-2xs transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                  >
-                    {pickingField === selectedSourceMeta.key ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-sky-700" />
-                    ) : (
-                      <FolderOpen className="w-4 h-4 text-sky-700" />
-                    )}
-                    <span>
-                      {pickingField === selectedSourceMeta.key
-                        ? 'Abrindo Drive...'
-                        : 'Selecionar do Google Drive'}
-                    </span>
-                  </button>
-                )}
-
-                {selectedSourceMeta.pickerLabel && !googleAuth.isConnected && googleAuth.hasClientId && (
-                  <button
-                    type="button"
-                    onClick={handleGoogleSignIn}
-                    disabled={isConnectingGoogle}
-                    className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-all cursor-pointer whitespace-nowrap"
-                  >
-                    {isConnectingGoogle ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <FolderOpen className="w-4 h-4" />
-                    )}
-                    <span>Conectar Google Drive</span>
-                  </button>
-                )}
-
-                <div className="relative flex-1 min-w-0">
-                  <input
-                    ref={inputRef}
-                    type="text"
-                    value={localConfig[selectedSourceMeta.key] || ''}
-                    onChange={(e) => updateSheetUrl(selectedSourceMeta.key, e.target.value)}
-                    placeholder={selectedSourceMeta.placeholder}
-                    aria-label={`Link para ${selectedSourceMeta.title}`}
-                    className={`w-full bg-white border rounded-xl py-3 pl-4 pr-11 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none transition-all font-medium ${
-                      selectedValidation.status === 'valid'
-                        ? 'border-blue-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
-                        : selectedValidation.status === 'invalid'
-                        ? 'border-rose-300 focus:border-rose-500 focus:ring-4 focus:ring-rose-500/10'
-                        : 'border-slate-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10'
-                    }`}
-                  />
-                  {selectedValidation.status === 'valid' && (
-                    <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-blue-50 text-blue-600">
-                      <CheckCircle2 className="w-4 h-4" />
-                    </div>
-                  )}
-                  {selectedValidation.status === 'invalid' && (
-                    <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full bg-rose-50 text-rose-600">
-                      <AlertCircle className="w-4 h-4" />
-                    </div>
-                  )}
-                </div>
-
-                <button
-                  type="submit"
-                  className="shrink-0 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-all cursor-pointer"
-                >
-                  Confirmar
-                </button>
-              </div>
-
-              {/* Feedback de validação / nome do arquivo */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0">
-                  {localConfig.sheetLabels?.[selectedSourceMeta.key] && (
-                    <p className="text-[11px] text-sky-700 font-semibold flex items-center gap-1.5">
-                      <FolderOpen className="w-3.5 h-3.5 shrink-0 text-sky-600" />
-                      <span className="truncate">
-                        {selectedSourceMeta.type === 'form' ? 'Formulário vinculado' : 'Planilha vinculada'}:{' '}
-                        {localConfig.sheetLabels[selectedSourceMeta.key]}
-                      </span>
-                    </p>
-                  )}
-                  {selectedValidation.status === 'valid' && !localConfig.sheetLabels?.[selectedSourceMeta.key] && (
-                    <p className="text-[11px] text-blue-700 font-medium flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-blue-600" />
-                      <span>{selectedValidation.message}</span>
-                    </p>
-                  )}
-                  {selectedValidation.status === 'invalid' && (
-                    <p className="text-[11px] text-rose-600 font-medium flex items-center gap-1.5">
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0 text-rose-500" />
-                      <span>{selectedValidation.message}</span>
-                    </p>
-                  )}
-                  {selectedValidation.status === 'valid' &&
-                    !localConfig.sheetLabels?.[selectedSourceMeta.key] &&
-                    googleAuth.canUsePicker &&
-                    googleAuth.isMinimalScope &&
-                    String(localConfig[selectedSourceMeta.key] || '').includes('docs.google.com/spreadsheets') && (
-                      <p className="text-[11px] text-amber-700 font-medium mt-1">
-                        Link colado manualmente: se a planilha for privada, clique em{' '}
-                        <strong>Selecionar do Google Drive</strong> para liberar o acesso seguro.
-                      </p>
-                    )}
-                </div>
-
-                {localConfig[selectedSourceMeta.key] && (
-                  <button
-                    type="button"
-                    onClick={() => handleClearField(selectedSourceMeta.key)}
-                    className="text-xs font-bold text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
-                  >
-                    Remover link
-                  </button>
-                )}
-              </div>
-            </form>
-          )}
-        </div>
-      )}
+      {/* PAINEL INLINE FOCADO DOS CARDS PRINCIPAIS (abre abaixo da grade principal) */}
+      {isCoreSelected && inlineEditorPanel}
 
       {/* SEÇÃO EXPANSÍVEL: PLANILHAS COMPLEMENTARES E ATALHOS (+) */}
       <div className="bg-white/80 rounded-2xl border border-slate-200/80 overflow-hidden">
         <button
           type="button"
-          onClick={() => setShowExtras((v) => !v)}
+          onClick={() => {
+            setShowExtras((prev) => {
+              const next = !prev;
+              if (!next && isExtraSelected) setSelectedField(null);
+              return next;
+            });
+          }}
           aria-expanded={showExtras}
           className="w-full px-5 py-3 flex items-center justify-between text-left hover:bg-slate-50/90 transition-colors cursor-pointer"
         >
@@ -1245,6 +1468,9 @@ const OnboardingLoginView = ({
           </div>
         )}
       </div>
+
+      {/* PAINEL INLINE FOCADO DOS CARDS COMPLEMENTARES (abre abaixo dos cards adicionais) */}
+      {showExtras && isExtraSelected && inlineEditorPanel}
       </>
       )}
 
