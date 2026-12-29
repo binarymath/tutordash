@@ -16,6 +16,7 @@ import {
   wipeAllClientData,
 } from './utils/privacyStorage';
 import { buildChartDataMapao, buildChartDataProva } from './utils/buildChartData';
+import { ALL_SHEET_SOURCES, getFriendlyLinkedLabel } from './utils/sheetSources';
 import { getEmbeddedNotesForUrl, clearApiMemoryCaches } from './services/api';
 import {
   getGoogleAuthState,
@@ -42,10 +43,35 @@ import LgpdBanner     from './components/LgpdBanner';
 import PrivacyPolicyModal from './components/PrivacyPolicyModal';
 import LowGradesReportModal from './components/LowGradesReportModal';
 import LaunchTraceabilityModal from './components/LaunchTraceabilityModal';
+import PermissionDeniedModal from './components/PermissionDeniedModal';
+import InvalidDocumentModal from './components/InvalidDocumentModal';
 
 const SHARED_INACTIVITY_MS = 15 * 60 * 1000; // 15 min no Modo Computador Compartilhado
 const OAUTH_INACTIVITY_MS = 30 * 60 * 1000;  // 30 min quando conectado via Google OAuth
 const WARNING_BEFORE_LOGOUT_MS = 60 * 1000;  // aviso 60 s antes de encerrar
+
+const SOURCE_TITLE_BY_KEY = ALL_SHEET_SOURCES.reduce(
+  (acc, item) => {
+    acc[item.key] = item.title;
+    return acc;
+  },
+  { notesUrl: 'Planilha de Anotações' }
+);
+
+const isPermissionDeniedError = (err) => {
+  if (!err) return false;
+  if (err.code === 'PRIVATE_SHEET' && err.reason !== 'API_DISABLED') return true;
+  const msg = String(err.message || '').toLowerCase();
+  return (
+    msg.includes('planilha é privada') ||
+    msg.includes('não tem permissão') ||
+    msg.includes('ainda não foi autorizada') ||
+    msg.includes('não encontramos esta planilha') ||
+    msg.includes('drive.file')
+  );
+};
+
+const isInvalidDocumentError = (err) => Boolean(err && err.code === 'INVALID_DOCUMENT_STRUCTURE');
 
 const TutorDashApp = () => {
   const queryClient = useQueryClient();
@@ -135,6 +161,10 @@ const TutorDashApp = () => {
     setLowGradesInitialTurma('Todas');
     setTraceabilityTurma('Todas');
     setManualError(null);
+    setPermissionModalDocs([]);
+    setDismissedPermissionSignature('');
+    setInvalidModalDocs([]);
+    setDismissedInvalidSignature('');
 
     setMultiConfig(prev => {
       const profiles = { ...prev.profiles };
@@ -167,6 +197,8 @@ const TutorDashApp = () => {
         setFilterMode('tutor');
         setSelectedSessionFilters([]);
         setManualError(null);
+        setPermissionModalDocs([]);
+        setDismissedPermissionSignature('');
       }
 
       return {
@@ -338,7 +370,7 @@ const TutorDashApp = () => {
   const { data: annotationsFromUrl = [], isLoading: isLoadingNotes, isFetching: isFetchingNotes, error: errorNotes } = useNotes(effectiveNotesUrl);
   const { data: provaData = [], isLoading: isLoadingProvas, isFetching: isFetchingProvas, error: errorProvas } = useProvas(safeProvaUrl);
   const { data: conceitoData = [], isLoading: isLoadingConceitos, isFetching: isFetchingConceitos, error: errorConceitos } = useConceitos(safeConceitoUrl);
-  const { data: disciplinaData = null, isLoading: isLoadingDisciplina, error: errorDisciplina } = useDisciplinaSheet(safeDisciplinaUrl);
+  const { data: disciplinaData = null, isLoading: isLoadingDisciplina, isFetching: isFetchingDisciplina, error: errorDisciplina } = useDisciplinaSheet(safeDisciplinaUrl);
   const { data: itinerarioData = [], isLoading: isLoadingItinerario, isFetching: isFetchingItinerario, error: errorItinerario } = useItinerario(safeItinerarioUrl);
 
   const annotations = useMemo(() => {
@@ -549,10 +581,24 @@ const TutorDashApp = () => {
 
   const isLoading = hasLgpdConsent && (isLoadingStudents || isLoadingNotes || isLoadingProvas || isLoadingConceitos);
   const isSyncing = hasLgpdConsent && (isFetchingStudents || isFetchingNotes || isFetchingProvas || isFetchingConceitos);
+  const isAnyConfiguredQueryLoading = Boolean(
+    hasLgpdConsent && (
+      isLoadingStudents || isFetchingStudents ||
+      isLoadingNotes || isFetchingNotes ||
+      isLoadingProvas || isFetchingProvas ||
+      isLoadingConceitos || isFetchingConceitos ||
+      isLoadingDisciplina || isFetchingDisciplina ||
+      isLoadingItinerario || isFetchingItinerario
+    )
+  );
   
   const [manualError, setManualError] = useState(null);
   const [dismissedQueryErrorMsg, setDismissedQueryErrorMsg] = useState(null);
   const [isConnectingGoogleToast, setIsConnectingGoogleToast] = useState(false);
+  const [permissionModalDocs, setPermissionModalDocs] = useState([]);
+  const [dismissedPermissionSignature, setDismissedPermissionSignature] = useState('');
+  const [invalidModalDocs, setInvalidModalDocs] = useState([]);
+  const [dismissedInvalidSignature, setDismissedInvalidSignature] = useState('');
 
   const isSetupOpenRef = useRef(isSetupOpen);
   const isLaunchingSetupRef = useRef(isLaunchingSetup);
@@ -580,6 +626,10 @@ const TutorDashApp = () => {
     setShowLinksModal(false);
     setManualError(null);
     setDismissedQueryErrorMsg(null);
+    setPermissionModalDocs([]);
+    setDismissedPermissionSignature('');
+    setInvalidModalDocs([]);
+    setDismissedInvalidSignature('');
     setIsLaunchingSetup(false);
     setIsSetupOpen(false);
     setIsSignedOutLock(true);
@@ -599,6 +649,8 @@ const TutorDashApp = () => {
           setIsSignedOutLock(false);
         }
         setManualError(null);
+        setPermissionModalDocs([]);
+        setDismissedPermissionSignature('');
         // Se o usuário está na tela de seleção de arquivos (cards "+") ou acabou de reconectar
         // após sair, não dispara carregamento automático nem abre o painel — aguarda o clique em "Abrir Painel".
         if (!wasSignedOut && (!isSetupOpenRef.current || isLaunchingSetupRef.current)) {
@@ -653,7 +705,149 @@ const TutorDashApp = () => {
     };
   }, [hasLgpdConsent, sharedComputerMode, googleAuth.isConnected, handleRevokeConsent, handleGoogleSignOut, queryClient]);
 
-  const queryError = errorStudents || errorNotes || errorProvas || errorConceitos;
+  // Coleta TODOS os documentos configurados que retornaram erro de permissão/acesso restrito
+  const livePermissionDeniedDocs = useMemo(() => {
+    const entries = [
+      { key: 'studentsUrl',   url: safeStudentsUrl,   err: errorStudents },
+      { key: 'conceitoUrl',   url: safeConceitoUrl,   err: errorConceitos },
+      { key: 'provaUrl',      url: safeProvaUrl,      err: errorProvas },
+      { key: 'notesUrl',      url: effectiveNotesUrl, err: errorNotes },
+      { key: 'disciplinaUrl', url: safeDisciplinaUrl, err: errorDisciplina },
+      { key: 'itinerarioUrl', url: safeItinerarioUrl, err: errorItinerario },
+    ];
+    const labels = config.sheetLabels || {};
+    return entries
+      .filter((entry) => entry.url && isPermissionDeniedError(entry.err))
+      .map((entry) => ({
+        key: entry.key,
+        sourceTitle: SOURCE_TITLE_BY_KEY[entry.key] || 'Documento',
+        fileName: getFriendlyLinkedLabel(entry.url, labels[entry.key], 'sheet'),
+        url: entry.url,
+        reason: entry.err?.reason || 'PERMISSION_DENIED',
+        errorMessage: entry.err?.message || '',
+      }));
+  }, [
+    safeStudentsUrl, safeConceitoUrl, safeProvaUrl, effectiveNotesUrl, safeDisciplinaUrl, safeItinerarioUrl,
+    errorStudents, errorConceitos, errorProvas, errorNotes, errorDisciplina, errorItinerario,
+    config.sheetLabels,
+  ]);
+
+  // Mantém o snapshot dos documentos bloqueados mesmo depois que o launch volta para os cards "+"
+  useEffect(() => {
+    if (livePermissionDeniedDocs.length > 0) {
+      setPermissionModalDocs(livePermissionDeniedDocs);
+    } else if (canLoadQueries && !isAnyConfiguredQueryLoading) {
+      setPermissionModalDocs([]);
+    }
+  }, [livePermissionDeniedDocs, canLoadQueries, isAnyConfiguredQueryLoading]);
+
+  const permissionSignature = useMemo(
+    () =>
+      permissionModalDocs
+        .map((doc) => `${doc.key}:${doc.url}:${doc.reason}`)
+        .sort()
+        .join('|'),
+    [permissionModalDocs]
+  );
+
+  const showPermissionModal =
+    permissionModalDocs.length > 0 &&
+    permissionSignature !== dismissedPermissionSignature &&
+    !(isLaunchingSetup && isAnyConfiguredQueryLoading);
+
+  const handleClosePermissionModal = useCallback(() => {
+    if (permissionSignature) {
+      setDismissedPermissionSignature(permissionSignature);
+    }
+  }, [permissionSignature]);
+
+  // Coleta TODOS os documentos configurados que falharam no Raio-X Estrutural (Camada 3 na leitura)
+  const liveInvalidDocs = useMemo(() => {
+    const entries = [
+      { key: 'studentsUrl',   url: safeStudentsUrl,   err: errorStudents },
+      { key: 'conceitoUrl',   url: safeConceitoUrl,   err: errorConceitos },
+      { key: 'provaUrl',      url: safeProvaUrl,      err: errorProvas },
+      { key: 'notesUrl',      url: effectiveNotesUrl, err: errorNotes },
+      { key: 'disciplinaUrl', url: safeDisciplinaUrl, err: errorDisciplina },
+      { key: 'itinerarioUrl', url: safeItinerarioUrl, err: errorItinerario },
+    ];
+    const labels = config.sheetLabels || {};
+    return entries
+      .filter((entry) => entry.url && isInvalidDocumentError(entry.err))
+      .map((entry) => {
+        const v = entry.err?.validation || {};
+        return {
+          ...v,
+          expectedType: v.expectedType || entry.key,
+          detectedType: v.detectedType || null,
+          url: entry.url,
+          fileName: getFriendlyLinkedLabel(entry.url, labels[entry.key], 'sheet'),
+          reasonCode: v.reasonCode || 'INVALID_STRUCTURE',
+          summary: v.summary || entry.err?.message || '',
+          missingChecks: Array.isArray(v.missingChecks) ? v.missingChecks : [],
+        };
+      });
+  }, [
+    safeStudentsUrl, safeConceitoUrl, safeProvaUrl, effectiveNotesUrl, safeDisciplinaUrl, safeItinerarioUrl,
+    errorStudents, errorConceitos, errorProvas, errorNotes, errorDisciplina, errorItinerario,
+    config.sheetLabels,
+  ]);
+
+  useEffect(() => {
+    if (liveInvalidDocs.length > 0) {
+      setInvalidModalDocs(liveInvalidDocs);
+    } else if (canLoadQueries && !isAnyConfiguredQueryLoading) {
+      setInvalidModalDocs([]);
+    }
+  }, [liveInvalidDocs, canLoadQueries, isAnyConfiguredQueryLoading]);
+
+  const invalidSignature = useMemo(
+    () =>
+      invalidModalDocs
+        .map((doc) => `${doc.expectedType}:${doc.url}:${doc.reasonCode}`)
+        .sort()
+        .join('|'),
+    [invalidModalDocs]
+  );
+
+  const showInvalidModal =
+    !showPermissionModal &&
+    invalidModalDocs.length > 0 &&
+    invalidSignature !== dismissedInvalidSignature &&
+    !(isLaunchingSetup && isAnyConfiguredQueryLoading);
+
+  const handleCloseInvalidModal = useCallback(() => {
+    if (invalidSignature) {
+      setDismissedInvalidSignature(invalidSignature);
+    }
+  }, [invalidSignature]);
+
+  const handleMoveInvalidDocFromApp = useCallback(
+    (item) => {
+      if (!item?.detectedType || !item?.url) return;
+      const targetKey = item.detectedType;
+      const sourceKey = item.expectedType;
+      const currentProfile = multiConfig.profiles[activeProfile] || {};
+      const nextLabels = { ...(currentProfile.sheetLabels || {}) };
+      if (sourceKey && nextLabels[sourceKey]) {
+        nextLabels[targetKey] = nextLabels[sourceKey];
+        delete nextLabels[sourceKey];
+      }
+      const patch = {
+        [targetKey]: item.url,
+        ...(sourceKey && sourceKey !== targetKey ? { [sourceKey]: '' } : {}),
+        sheetLabels: nextLabels,
+      };
+      saveProfile(activeProfile, patch);
+      setInvalidModalDocs((prev) => prev.filter((d) => d !== item));
+      queryClient.removeQueries({ predicate: (q) => q.state.status === 'error' });
+    },
+    [activeProfile, multiConfig.profiles, queryClient]
+  );
+
+  const allQueryErrors = [errorStudents, errorConceitos, errorProvas, errorNotes, errorDisciplina, errorItinerario].filter(Boolean);
+  const queryError =
+    allQueryErrors.find((err) => !isPermissionDeniedError(err) && !isInvalidDocumentError(err)) || null;
   const queryErrorMsg = queryError ? queryError.message : null;
   const activeQueryErrorMsg = queryErrorMsg && queryErrorMsg !== dismissedQueryErrorMsg ? queryErrorMsg : null;
   const isPrivateSheetError = Boolean(
@@ -685,13 +879,26 @@ const TutorDashApp = () => {
     }
   }, [config.studentsUrl]);
 
-  // Se ocorrer erro ao carregar dados com tela ainda sem turmas, abre automaticamente os cards "+" para correção
+  // Se ocorrer erro ao carregar dados com tela ainda sem turmas, aguarda as consultas
+  // finalizarem (para listar TODOS os documentos bloqueados ou incompatíveis) e abre os cards "+"
   useEffect(() => {
-    if (hasLgpdConsent && data.length === 0 && error) {
+    if (
+      hasLgpdConsent &&
+      data.length === 0 &&
+      !isAnyConfiguredQueryLoading &&
+      (error || livePermissionDeniedDocs.length > 0 || liveInvalidDocs.length > 0)
+    ) {
       setIsSetupOpen(true);
       setIsLaunchingSetup(false);
     }
-  }, [hasLgpdConsent, data.length, error]);
+  }, [
+    hasLgpdConsent,
+    data.length,
+    isAnyConfiguredQueryLoading,
+    error,
+    livePermissionDeniedDocs.length,
+    liveInvalidDocs.length,
+  ]);
 
   // Só fecha a tela de seleção de cards ("+") e abre o Dashboard depois que o usuário
   // clicou explicitamente em "Abrir Painel" e a base foi carregada com sucesso.
@@ -700,10 +907,22 @@ const TutorDashApp = () => {
     if (data.length > 0 && !isLoadingStudents && !isFetchingStudents) {
       setIsSetupOpen(false);
       setIsLaunchingSetup(false);
-    } else if (error) {
+    } else if (
+      !isAnyConfiguredQueryLoading &&
+      (error || livePermissionDeniedDocs.length > 0 || liveInvalidDocs.length > 0)
+    ) {
       setIsLaunchingSetup(false);
     }
-  }, [isLaunchingSetup, data.length, isLoadingStudents, isFetchingStudents, error]);
+  }, [
+    isLaunchingSetup,
+    data.length,
+    isLoadingStudents,
+    isFetchingStudents,
+    isAnyConfiguredQueryLoading,
+    error,
+    livePermissionDeniedDocs.length,
+    liveInvalidDocs.length,
+  ]);
 
   const loadAllData = async (silent = false, overrideConfig = null) => {
     const targetStudentsUrl = (overrideConfig?.studentsUrl ?? config.studentsUrl ?? '').trim();
@@ -715,6 +934,12 @@ const TutorDashApp = () => {
       return;
     }
     setManualError(null);
+    setPermissionModalDocs([]);
+    setDismissedPermissionSignature('');
+    setInvalidModalDocs([]);
+    setDismissedInvalidSignature('');
+    // Limpa erros em cache de forma síncrona para garantir nova verificação real de permissão
+    queryClient.removeQueries({ predicate: (q) => q.state.status === 'error' });
     if (overrideConfig) {
       setTimeout(() => {
         queryClient.invalidateQueries();
@@ -1444,6 +1669,12 @@ const TutorDashApp = () => {
               setIsSetupOpen(false);
             }}
             onGoogleSignOut={handleGoogleSignOut}
+            onPermissionDenied={(docs) => {
+              if (Array.isArray(docs) && docs.length > 0) {
+                setDismissedPermissionSignature('');
+                setPermissionModalDocs(docs);
+              }
+            }}
             onClearDriveLockAndLinks={() => {
               writeSignedOutState(false);
               setIsSignedOutLock(false);
@@ -1589,6 +1820,41 @@ const TutorDashApp = () => {
             )}
           </div>
         )}
+
+        <PermissionDeniedModal
+          isOpen={showPermissionModal}
+          documents={permissionModalDocs}
+          connectedEmail={googleAuth.email}
+          isConnected={googleAuth.isConnected}
+          hasClientId={googleAuth.hasClientId}
+          isSetupOpen={isSetupOpen}
+          isConnecting={isConnectingGoogleToast}
+          onClose={handleClosePermissionModal}
+          onOpenSettings={openCardsSetup}
+          onSwitchAccount={async () => {
+            setIsConnectingGoogleToast(true);
+            try {
+              await signInWithGoogle(
+                googleAuth.isConnected ? { prompt: 'consent select_account' } : undefined
+              );
+              setPermissionModalDocs([]);
+              setDismissedPermissionSignature('');
+            } catch (err) {
+              setError(err?.message || 'Não foi possível conectar com o Google.');
+            } finally {
+              setIsConnectingGoogleToast(false);
+            }
+          }}
+        />
+
+        <InvalidDocumentModal
+          isOpen={showInvalidModal}
+          items={invalidModalDocs}
+          isSetupOpen={isSetupOpen}
+          onClose={handleCloseInvalidModal}
+          onMoveToCard={handleMoveInvalidDocFromApp}
+          onOpenSettings={openCardsSetup}
+        />
 
         {error && (
           <div
